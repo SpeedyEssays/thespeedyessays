@@ -2,6 +2,11 @@ import app from "@tanstack/react-start/server-entry";
 import { withWorkerDatabase } from "../db";
 import { receiveAuthEmail } from "./lib/auth-email.server";
 import {
+  queueAccountEmails,
+  withAuthEmailBinding,
+  type AuthEmailBinding,
+} from "./lib/auth-email-delivery.server";
+import {
   withOfferCampaignBinding,
   type OfferCampaignBinding,
 } from "./lib/offer-campaign.server";
@@ -14,9 +19,7 @@ type Environment = {
   DATABASE_URL?: string;
   REUSE_DATABASE_CONNECTIONS?: boolean;
   OFFER_CAMPAIGN_DELIVERY?: OfferCampaignBinding;
-  AUTH_EMAIL_DELIVERY?: {
-    getByName(id: string): { fetch(request: Request): Promise<Response> };
-  };
+  AUTH_EMAIL_DELIVERY?: AuthEmailBinding;
 };
 
 export default {
@@ -26,24 +29,16 @@ export default {
       return receiveAuthEmail(
         request,
         delivery &&
-          (async (id, messages) => {
-            const saved = await delivery.getByName(id).fetch(
-              new Request("https://auth-email.internal/", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(messages),
-              }),
-            );
-            if (!saved.ok)
-              throw new Error("Account email could not be queued.");
-          }),
+          ((id, messages) => queueAccountEmails(id, messages, delivery)),
       );
     }
     return withWorkerDatabase(
       env.HYPERDRIVE?.connectionString ?? env.DATABASE_URL,
       async () =>
         withOfferCampaignBinding(env.OFFER_CAMPAIGN_DELIVERY, () =>
-          app.fetch(request),
+          withAuthEmailBinding(env.AUTH_EMAIL_DELIVERY, () =>
+            app.fetch(request),
+          ),
         ),
       env.REUSE_DATABASE_CONNECTIONS === true,
     );

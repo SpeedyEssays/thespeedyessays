@@ -12,8 +12,10 @@ import { OrderDeadline } from '@/components/order-deadline'
 import { OrderFeedbackForm } from '@/components/order-feedback-form'
 import { AddFilePreview, OrderFileUpload } from '@/components/order-file-upload'
 import { OrderPayment } from '@/components/order-payment'
+import { CustomerOrderEditAccess } from '@/components/order-edit-access'
 import { OrderTip } from '@/components/order-tip'
 import { RemoveFromPortal } from '@/components/remove-from-portal'
+import { chatPayload, type ChatAttachmentDraft } from '@/lib/chat-message'
 import { removeStaffFile } from '@/lib/files.functions'
 import { isDeadlinePast } from '@/lib/order-deadline'
 import { canLeaveOrderTip } from '@/lib/order-tip'
@@ -85,8 +87,8 @@ export function OrderPanel({
     return messages
   }, [order.code, order.filesRevision, router])
   const send = useCallback(
-    (body: string) =>
-      sendOrderMessage({ data: { code: order.code, body } }),
+    (body: string, attachment?: ChatAttachmentDraft) =>
+      sendOrderMessage({ data: chatPayload({ code: order.code, body }, attachment) }),
     [order.code],
   )
   const markRead = useCallback(
@@ -325,6 +327,7 @@ export function OrderPanel({
         {staff ? 'Customer messages' : 'Order messages'}
       </h3>
       <ChatThread
+        canAttach
         load={load}
         send={send}
         markRead={markRead}
@@ -403,6 +406,7 @@ export function OrderPanel({
             <OrderPayment code={order.code} checkoutStarted={order.checkoutStarted}
               wallet={walletBalanceCents === undefined ? undefined : { balanceCents: walletBalanceCents, priceCents: Math.round(order.price * 100) }} />
           )}
+          <CustomerOrderEditAccess order={order} />
           <Tabs value={tab} onValueChange={setTab} className="gap-4">
             <TabsList aria-label="Order sections" className="grid w-full grid-cols-2 gap-1 group-data-[orientation=horizontal]/tabs:h-auto sm:flex sm:w-fit">
               <TabsTrigger value="overview" className="min-h-9 whitespace-normal">Overview</TabsTrigger>

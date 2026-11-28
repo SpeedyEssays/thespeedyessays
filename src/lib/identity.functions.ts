@@ -1,14 +1,20 @@
 import { createMiddleware, createServerFn } from '@tanstack/react-start'
-import { readSessionUser } from './session.server'
-import { customerAccountOnly, staffAccountOnly } from './portal-access'
+import { readPortalSession, readSessionUser } from './session.server'
+import { customerAccountOnly, sessionProblemText, staffAccountOnly } from './portal-access'
 
 export type { SessionUser } from './session.server'
 
 export const getServerUser = createServerFn({ method: 'GET' }).handler(() => readSessionUser())
+export const getPortalSession = createServerFn({ method: 'GET' }).handler(() => readPortalSession())
+
+async function requireActiveSession() {
+  const { user, problem } = await readPortalSession()
+  if (!user) throw new Error(sessionProblemText(problem ?? 'expired'))
+  return user
+}
 
 export const requireUser = createMiddleware({ type: 'function' }).server(async ({ next }) => {
-  const user = await readSessionUser()
-  if (!user) throw new Error('Please sign in to continue.')
+  const user = await requireActiveSession()
   return next({ context: { user } })
 })
 
@@ -20,14 +26,13 @@ export const requireCustomer = createMiddleware({ type: 'function' })
   })
 
 export const requireAdmin = createMiddleware({ type: 'function' }).server(async ({ next }) => {
-  const user = await readSessionUser()
-  if (!user) throw new Error('Please sign in to the Staff Portal.')
+  const user = await requireActiveSession()
   if (!user.isAdmin) throw new Error(customerAccountOnly)
   return next({ context: { user } })
 })
 
 export const requireStaffManager = createMiddleware({ type: 'function' }).server(async ({ next }) => {
-  const user = await readSessionUser()
-  if (!user?.canManageStaff) throw new Error('Only the site owner can manage staff access.')
+  const user = await requireActiveSession()
+  if (!user.canManageStaff) throw new Error('Only the site owner can manage staff access.')
   return next({ context: { user } })
 })

@@ -9,6 +9,7 @@ import {
   prepareDeliveryPreview,
 } from "@/lib/delivery-preview";
 import { addOrderFilePreview, uploadOrderFile } from "@/lib/files.functions";
+import { uploadCustomerOrderFile } from "@/lib/customer-file-upload";
 import {
   checkOrderFile,
   fileKindLabels,
@@ -45,12 +46,13 @@ export function OrderFileUpload({
     setNotice("");
     setProblem("");
     if (
-      files.length > MAX_ORDER_FILES_PER_UPLOAD ||
-      files.some(
-        (file) =>
-          !checkOrderFile(file) ||
-          (kind === "speaker-notes" && !/\.docx$/i.test(file.name)),
-      )
+      staff &&
+      (files.length > MAX_ORDER_FILES_PER_UPLOAD ||
+        files.some(
+          (file) =>
+            !checkOrderFile(file) ||
+            (kind === "speaker-notes" && !/\.docx$/i.test(file.name)),
+        ))
     ) {
       setProblem(
         kind === "speaker-notes"
@@ -83,6 +85,10 @@ export function OrderFileUpload({
       for (const item of uploads) {
         let attempt = item;
         try {
+          if (!staff) {
+            await uploadCustomerOrderFile(code, item.id, item.file);
+            continue;
+          }
           const data = new FormData();
           data.set("code", code);
           data.set("kind", kind);
@@ -157,7 +163,13 @@ export function OrderFileUpload({
           ref={fileInput}
           id="order-upload"
           type="file"
-          accept={kind === "speaker-notes" ? ".docx" : orderFileAccept}
+          accept={
+            staff
+              ? kind === "speaker-notes"
+                ? ".docx"
+                : orderFileAccept
+              : undefined
+          }
           multiple
           disabled={busy || !kind}
           onChange={(event) =>
@@ -165,7 +177,9 @@ export function OrderFileUpload({
           }
         />
         <p className="text-xs text-muted-foreground">
-          Up to eight files at a time, 4 MB each.
+          {staff
+            ? "Up to eight files at a time, 4 MB each."
+            : "Choose as many supporting files as you need."}
         </p>
         {needsPreview && (
           <p className="text-xs text-muted-foreground">

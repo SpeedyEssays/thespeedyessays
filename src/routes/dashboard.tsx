@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/button'
 import { OrderPanel } from '@/components/order-panel'
 import { getMyDisplayName } from '@/lib/customers.functions'
 import { getCustomerInboxCounts } from '@/lib/chat.functions'
-import { getServerUser } from '@/lib/identity.functions'
+import { getPortalSession } from '@/lib/identity.functions'
 import { listMyOrders } from '@/lib/orders.functions'
 import { isCheckoutAvailable, refreshPayment } from '@/lib/payments.functions'
 import { formatUSD } from '@/lib/pricing'
@@ -46,9 +46,9 @@ export const Route = createFileRoute('/dashboard')({
           : undefined,
   }),
   beforeLoad: async ({ location }) => {
-    const user = await getServerUser()
+    const { user, problem } = await getPortalSession()
     if (!user)
-      throw redirect({ to: '/account', search: { next: location.href } })
+      throw redirect({ to: '/account', search: { next: location.href, session: problem } })
     if (user.isAdmin)
       throw redirect({ to: '/account', search: { next: location.href, denied: true } })
     return { user }
@@ -184,7 +184,7 @@ function Dashboard() {
           aria-label="Live chat"
         >
           <h2 className="mb-3 text-2xl font-semibold">Live chat</h2>
-          <SupportChat onRead={refreshUnread} />
+          <SupportChat canAttach onRead={refreshUnread} />
         </section>
       ) : (
         <>

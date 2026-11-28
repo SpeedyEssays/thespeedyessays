@@ -15,17 +15,70 @@ function netlifyStore() {
   return getStore({ name: `order-files-${scope}`, consistency: 'strong' })
 }
 
-function privateBucket() {
+function storageClient() {
   const { url } = supabaseConfig()
   const key = process.env.SUPABASE_STORAGE_SECRET_KEY
   if (!key) throw new Error('Private file storage is not configured.')
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-  }).storage.from('order-files')
+  }).storage
+}
+
+const customerBucket = 'customer-order-files'
+const customerPrefix = `${customerBucket}/`
+
+export function customerOrderFileKey(orderId: number, uploadId: string) {
+  return `${customerPrefix}${orderId}/${uploadId}`
+}
+
+function privateObject(key: string) {
+  const customerFile = key.startsWith(customerPrefix)
+  return {
+    bucket: storageClient().from(customerFile ? customerBucket : 'order-files'),
+    path: customerFile ? key.slice(customerPrefix.length) : key,
+  }
+}
+
+let customerBucketReady: Promise<void> | undefined
+
+async function prepareCustomerBucket() {
+  const storage = storageClient()
+  const { data, error } = await storage.getBucket(customerBucket)
+  if (data) {
+    if (data.public) throw new Error('Private customer file storage is unavailable.')
+    return
+  }
+  if (error && !/not found/i.test(error.message) && error.statusCode !== '404')
+    throw new Error('Customer file storage is temporarily unavailable.')
+  const creation = await storage.createBucket(customerBucket, { public: false })
+  if (creation.error) {
+    // Another request may have created the private bucket concurrently.
+    const existing = await storage.getBucket(customerBucket)
+    if (!existing.data || existing.data.public) throw new Error('Private customer file storage could not be prepared.')
+  }
+}
+
+export async function customerFileUploadToken(key: string) {
+  customerBucketReady ??= prepareCustomerBucket().catch((error) => {
+    customerBucketReady = undefined
+    throw error
+  })
+  await customerBucketReady
+  const { bucket, path } = privateObject(key)
+  const { data, error } = await bucket.createSignedUploadUrl(path, { upsert: false })
+  if (error || !data) throw new Error('The upload could not start. Please try again.')
+  return { bucket: customerBucket, path, token: data.token }
+}
+
+export async function storedOrderFileSize(key: string) {
+  const { bucket, path } = privateObject(key)
+  const { data } = await bucket.info(path)
+  return data?.size ?? data?.metadata?.size ?? null
 }
 
 async function getPrivateBlob(key: string) {
-  const { data, error } = await privateBucket().download(key)
+  const { bucket, path } = privateObject(key)
+  const { data, error } = await bucket.download(path)
   if (error && !['404', 'NoSuchKey', 'not_found'].includes(error.statusCode ?? '')) {
     throw new Error('The file could not be read.')
   }
@@ -34,7 +87,8 @@ async function getPrivateBlob(key: string) {
 
 export async function writeOrderFile(key: string, bytes: ArrayBuffer) {
   if (!useSupabase) return (await netlifyStore().set(key, bytes, { onlyIfNew: true })).modified
-  const { error } = await privateBucket().upload(key, bytes, {
+  const { bucket, path } = privateObject(key)
+  const { error } = await bucket.upload(path, bytes, {
     contentType: 'application/octet-stream',
     upsert: false,
   })
@@ -50,5 +104,16 @@ export async function readOrderFile(key: string) {
 
 export async function streamOrderFile(key: string) {
   if (!useSupabase) return netlifyStore().get(key, { type: 'stream' })
-  return (await getPrivateBlob(key))?.stream() ?? null
+  const { bucket, path } = privateObject(key)
+  const { data, error } = await bucket.download(path).asStream()
+  if (error && !['404', 'NoSuchKey', 'not_found'].includes(error.statusCode ?? ''))
+    throw new Error('The file could not be read.')
+  return data
+}
+
+export async function storeImmutableFile(key: string, bytes: ArrayBuffer) {
+  if (await writeOrderFile(key, bytes)) return
+  const existing = await readOrderFile(key)
+  if (!existing || !Buffer.from(existing).equals(Buffer.from(bytes)))
+    throw new Error('This upload was already used for a different file. Select it again.')
 }

@@ -1,11 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useRouter } from '@tanstack/react-router'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import {
   grantPortalAdmin,
   listPortalAdmins,
+  setStaffPortalBlocked,
   updatePortalAdminName,
 } from '@/lib/staff.functions'
 import { supportNameInput } from '@/lib/support-name'
@@ -20,6 +23,8 @@ export function StaffAdmins() {
   const [notice, setNotice] = useState('')
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
+  const [accessChange, setAccessChange] = useState<{ email: string; blocked: boolean } | null>(null)
+  const [accessError, setAccessError] = useState('')
 
   useEffect(() => {
     let active = true
@@ -88,6 +93,23 @@ export function StaffAdmins() {
       await updatePortalAdminName({ data: { email, supportName } })
       return `New replies will show ${supportName} Support.`
     })
+  }
+
+  async function changeAccess() {
+    if (!accessChange || busy) return
+    setBusy(true)
+    setAccessError('')
+    try {
+      await setStaffPortalBlocked({ data: accessChange })
+      setAdmins((list) => list?.map((admin) => admin.email === accessChange.email
+        ? { ...admin, blocked: accessChange.blocked } : admin) ?? null)
+      toast.success(accessChange.blocked ? 'Support account blocked.' : 'Support account unlocked.')
+      setAccessChange(null)
+    } catch (error) {
+      setAccessError(error instanceof Error ? error.message : 'Staff access could not be updated.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -165,7 +187,7 @@ export function StaffAdmins() {
                       : 'Set a support name'}
                   </p>
                   <span className="text-muted-foreground">
-                    {admin.canManageStaff ? 'Owner' : 'Admin'}
+                    {admin.canManageStaff ? 'Owner' : admin.blocked ? 'Blocked' : 'Admin'}
                   </span>
                 </div>
                 <p className="break-all text-muted-foreground">{admin.email}</p>
@@ -196,11 +218,39 @@ export function StaffAdmins() {
                     </Button>
                   </form>
                 </details>
+                {!admin.canManageStaff && (
+                  <Button type="button" size="sm" variant={admin.blocked ? 'outline' : 'destructive'} disabled={busy}
+                    onClick={() => {
+                      setAccessError('')
+                      setAccessChange({ email: admin.email, blocked: !admin.blocked })
+                    }}>
+                    {admin.blocked ? 'Unblock account' : 'Block account'}
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
         )}
       </div>
+      <Dialog open={Boolean(accessChange)} onOpenChange={(open) => { if (!open && !busy) setAccessChange(null) }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{accessChange?.blocked ? 'Block this support account?' : 'Unblock this support account?'}</DialogTitle>
+            <DialogDescription className="wrap-anywhere">
+              {accessChange?.blocked
+                ? `${accessChange.email} will lose staff portal access until the owner unblocks it.`
+                : `Restore staff portal access for ${accessChange?.email ?? ''}.`}
+            </DialogDescription>
+          </DialogHeader>
+          {accessError && <p role="alert" className="text-sm text-destructive">{accessError}</p>}
+          <DialogFooter>
+            <Button variant="outline" disabled={busy} onClick={() => setAccessChange(null)}>Cancel</Button>
+            <Button variant={accessChange?.blocked ? 'destructive' : 'default'} disabled={busy} onClick={() => void changeAccess()}>
+              {busy ? 'Saving…' : accessChange?.blocked ? 'Block account' : 'Unblock account'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </section>
   )
 }

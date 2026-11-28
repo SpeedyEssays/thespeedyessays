@@ -13,10 +13,43 @@ const fileNotice = {
   id: 1,
   sender: "client",
   supportName: null,
-  body: "New file uploaded\nBrief.pdf",
+  body: "A new file was added: Brief.pdf",
   at: "2026-11-21T14:05:00.000Z",
   fileUploaded: true,
 };
+
+it("allows evidence to be sent without a message and keeps the chat-only size limit", async () => {
+  const send = vi.fn().mockResolvedValue(undefined);
+  render(
+    <ChatThread
+      load={vi.fn().mockResolvedValue([])}
+      send={send}
+      ownSender="client"
+      otherLabel="Support"
+      emptyText="No messages"
+      canAttach
+    />,
+  );
+  const picker = screen.getByLabelText("Chat attachment");
+  fireEvent.change(picker, {
+    target: {
+      files: [new File([new Uint8Array(4 * 1024 * 1024 + 1)], "large.png")],
+    },
+  });
+  expect(screen.getByRole("alert")).toHaveTextContent("up to 4 MB");
+  expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+  const evidence = new File(["screenshot bytes"], "evidence.png", {
+    type: "image/png",
+  });
+  fireEvent.change(picker, { target: { files: [evidence] } });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() =>
+    expect(send).toHaveBeenCalledExactlyOnceWith("", {
+      file: evidence,
+      id: expect.any(String),
+    }),
+  );
+});
 const staffReply = {
   id: 2,
   sender: "support",

@@ -4,9 +4,9 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDb } from '../../db'
 import { orderFiles, orderMessages, orders } from '../../db/schema'
-import { requireAdmin, requireUser } from './identity.functions'
-import { readOrderFile, writeOrderFile } from './files.server'
-import { checkOrderFile, fileKinds, fileRequiresApproval, MAX_FILE_BYTES, staffFileKinds } from './orders'
+import { requireAdmin, requireCustomer, requireUser } from './identity.functions'
+import { customerFileUploadToken, customerOrderFileKey, storedOrderFileSize, storeImmutableFile } from './files.server'
+import { checkOrderFile, fileKinds, fileRequiresApproval, MAX_FILE_BYTES, staffFileKinds, type FileKind } from './orders'
 import { findAccessibleOrder } from './order-records'
 
 const previewInput = z.file().refine(
@@ -29,12 +29,66 @@ async function readPreview(file: File) {
   return bytes
 }
 
-async function storeFile(key: string, bytes: ArrayBuffer) {
-  if (await writeOrderFile(key, bytes)) return
-  const existing = await readOrderFile(key)
-  if (!existing || !Buffer.from(existing).equals(Buffer.from(bytes)))
-    throw new Error('This upload was already used for a different file. Select it again.')
+function safeFileName(fileName: string) {
+  return Array.from(fileName, (char) => char < ' ' || char.charCodeAt(0) === 127 ? '_' : char).join('')
 }
+
+async function recordOrderFile(
+  orderId: number,
+  user: { id: string; isAdmin: boolean },
+  file: { kind: FileKind; uploadId: string; name: string; size: number; blobKey: string; previewBlobKey: string | null },
+) {
+  await getDb().transaction(async (tx) => {
+    const [current] = await tx.select({
+      status: orders.status, userId: orders.userId, placementFileIds: orders.placementFileIds,
+    }).from(orders).where(eq(orders.id, orderId)).for('update')
+    if (!current || (user.isAdmin ? current.status === 'cancelled' : current.userId !== user.id))
+      throw new Error('This order is unavailable.')
+
+    const { uploadId, ...metadata } = file
+    const [attachment] = await tx.insert(orderFiles).values({
+      ...metadata, orderId, contentType: 'application/octet-stream',
+    }).onConflictDoNothing({ target: orderFiles.blobKey }).returning()
+    if (!attachment) return
+
+    await tx.update(orders).set({ filesRevision: sql`${orders.filesRevision} + 1` })
+      .where(eq(orders.id, orderId))
+    if (file.kind === 'brief' && !current.placementFileIds.includes(uploadId)) {
+      await tx.insert(orderMessages).values({
+        orderId, sender: 'client', fileUploaded: true,
+        body: `A new file was added: ${file.name}`,
+      })
+    }
+  })
+}
+
+const customerUploadInput = z.object({ code: z.string().max(20), uploadId: z.uuid() })
+
+export const beginCustomerOrderFileUpload = createServerFn({ method: 'POST' })
+  .middleware([requireCustomer])
+  .validator(customerUploadInput)
+  .handler(async ({ data, context }) => {
+    const order = await findAccessibleOrder(data.code, context.user)
+    if (!order) throw new Error('Order not found.')
+    const key = customerOrderFileKey(order.id, data.uploadId)
+    if (typeof await storedOrderFileSize(key) === 'number') return null
+    return customerFileUploadToken(key)
+  })
+
+export const finishCustomerOrderFileUpload = createServerFn({ method: 'POST' })
+  .middleware([requireCustomer])
+  .validator(customerUploadInput.extend({ name: z.string().min(1).max(512), size: z.number().int().nonnegative() }))
+  .handler(async ({ data, context }) => {
+    const order = await findAccessibleOrder(data.code, context.user)
+    if (!order) throw new Error('Order not found.')
+    const blobKey = customerOrderFileKey(order.id, data.uploadId)
+    if (await storedOrderFileSize(blobKey) !== data.size)
+      throw new Error('The file upload could not be confirmed. Please try again.')
+    await recordOrderFile(order.id, context.user, {
+      kind: 'brief', uploadId: data.uploadId, name: safeFileName(data.name), size: data.size, blobKey, previewBlobKey: null,
+    })
+    return { ok: true }
+  })
 
 export const uploadOrderFile = createServerFn({ method: 'POST' })
   .middleware([requireUser])
@@ -59,40 +113,11 @@ export const uploadOrderFile = createServerFn({ method: 'POST' })
     const previewBlobKey = needsPreview ? `${blobKey}.preview.pdf` : null
     const preview = previewBlobKey && data.preview ? await readPreview(data.preview) : null
     const bytes = await data.file.arrayBuffer()
-    await storeFile(blobKey, bytes)
-    if (previewBlobKey && preview) await storeFile(previewBlobKey, preview)
-    const name = Array.from(data.file.name, (char) =>
-      char < ' ' || char.charCodeAt(0) === 127 ? '_' : char,
-    ).join('')
-    await getDb().transaction(async (tx) => {
-      // Serialize the attachment with delivery so it belongs to one delivery version.
-      const [current] = await tx.select({ status: orders.status }).from(orders)
-        .where(eq(orders.id, order.id)).for('update')
-      if (!current || (staff && current.status === 'cancelled')) throw new Error('This order is unavailable.')
-      const [attachment] = await tx.insert(orderFiles)
-        .values({
-          orderId: order.id,
-          kind: data.kind,
-          name,
-          size: data.file.size,
-          contentType: 'application/octet-stream',
-          blobKey,
-          previewBlobKey,
-        })
-        .onConflictDoNothing({ target: orderFiles.blobKey })
-        .returning()
-      if (attachment) {
-        await tx.update(orders).set({ filesRevision: sql`${orders.filesRevision} + 1` })
-          .where(eq(orders.id, order.id))
-        if (!staff) {
-          await tx.insert(orderMessages).values({
-            orderId: order.id,
-            sender: 'client',
-            fileUploaded: true,
-            body: `New file uploaded\n${name}`,
-          })
-        }
-      }
+    await storeImmutableFile(blobKey, bytes)
+    if (previewBlobKey && preview) await storeImmutableFile(previewBlobKey, preview)
+    await recordOrderFile(order.id, context.user, {
+      kind: data.kind, uploadId: data.uploadId, name: safeFileName(data.file.name),
+      size: data.file.size, blobKey, previewBlobKey,
     })
     return { ok: true }
   })
@@ -139,7 +164,7 @@ export const addOrderFilePreview = createServerFn({ method: 'POST' })
     const bytes = await readPreview(data.preview)
     const digest = createHash('sha256').update(Buffer.from(bytes)).digest('hex')
     const key = `${file.blobKey}.preview-${digest.slice(0, 24)}.pdf`
-    await storeFile(key, bytes)
+    await storeImmutableFile(key, bytes)
     await db.update(orderFiles).set({ previewBlobKey: key })
       .where(and(eq(orderFiles.id, file.id), isNull(orderFiles.previewBlobKey), isNull(orderFiles.removedAt)))
     return { ok: true }

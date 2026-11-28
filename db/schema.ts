@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
 import {
+  bigint,
   boolean,
   bytea,
   check,
@@ -30,6 +31,7 @@ export const orders = pgTable(
     clientEmail: text('client_email').notNull(),
     clientName: text('client_name'),
     submissionId: uuid('submission_id').unique(),
+    placementFileIds: jsonb('placement_file_ids').$type<string[]>().notNull().default([]),
     paymentReference: text('payment_reference').unique(),
     paymentUrl: text('payment_url'),
     paidAt: timestamp('paid_at', { withTimezone: true }),
@@ -208,6 +210,27 @@ export const orderRequests = pgTable.withRLS('order_requests', {
   uniqueIndex('order_requests_one_pending').on(t.orderId, t.kind).where(sql`${t.status} = 'pending'`),
 ])
 
+export const orderEditRequests = pgTable.withRLS('order_edit_requests', {
+  id: uuid().primaryKey().defaultRandom(),
+  orderId: integer('order_id').notNull().references(() => orders.id, { onDelete: 'cascade' }),
+  state: text().$type<'pending' | 'granted' | 'declined' | 'applied'>().notNull().default('pending'),
+  note: text().notNull().default(''),
+  requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  reviewedBy: text('reviewed_by'),
+  appliedAt: timestamp('applied_at', { withTimezone: true }),
+}, (t) => [
+  check('order_edit_requests_state_valid', sql`${t.state} in ('pending','granted','declined','applied')`),
+  index('order_edit_requests_order_requested_idx').on(t.orderId, t.requestedAt.desc()),
+  uniqueIndex('order_edit_requests_one_open').on(t.orderId).where(sql`${t.state} in ('pending','granted')`),
+])
+
+export const googleWelcomeEmails = pgTable.withRLS('google_welcome_emails', {
+  userId: text('user_id').primaryKey(),
+  preexisting: boolean().notNull().default(false),
+  processedAt: timestamp('processed_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
 export const orderFiles = pgTable(
   'order_files',
   {
@@ -217,7 +240,7 @@ export const orderFiles = pgTable(
       .references(() => orders.id, { onDelete: 'cascade' }),
     kind: text().notNull(), // FileKind in src/lib/orders.ts
     name: text().notNull(),
-    size: integer().notNull(),
+    size: bigint({ mode: 'number' }).notNull(),
     contentType: text('content_type').notNull(),
     blobKey: text('blob_key').notNull().unique(),
     previewBlobKey: text('preview_blob_key'),
@@ -236,6 +259,12 @@ export const orderFiles = pgTable(
 )
 
 // Per-order thread between the client and the support team.
+const messageAttachment = () => ({
+  attachmentKey: text('attachment_key').unique(),
+  attachmentName: text('attachment_name'),
+  attachmentSize: integer('attachment_size'),
+})
+
 export const orderMessages = pgTable(
   'order_messages',
   {
@@ -247,6 +276,7 @@ export const orderMessages = pgTable(
     supportName: text('support_name'),
     supportUserId: text('support_user_id'),
     body: text().notNull(),
+    ...messageAttachment(),
     fileUploaded: boolean('file_uploaded').notNull().default(false),
     readAt: timestamp('read_at', { withTimezone: true }),
     removedAt: timestamp('removed_at', { withTimezone: true }),
@@ -257,6 +287,8 @@ export const orderMessages = pgTable(
   },
   (t) => [
     index('order_messages_order_id_idx').on(t.orderId),
+    check('order_messages_attachment_valid', sql`(${t.attachmentKey} is null and ${t.attachmentName} is null and ${t.attachmentSize} is null) or
+      (${t.attachmentKey} is not null and ${t.attachmentName} is not null and ${t.attachmentSize} is not null and ${t.attachmentSize} between 1 and 4194304)`),
     index('order_messages_unread_idx')
       .on(t.sender, t.orderId)
       .where(sql`${t.readAt} is null`),
@@ -301,6 +333,7 @@ export const chatMessages = pgTable(
     supportName: text('support_name'),
     supportUserId: text('support_user_id'),
     body: text().notNull(),
+    ...messageAttachment(),
     readAt: timestamp('read_at', { withTimezone: true }),
     removedAt: timestamp('removed_at', { withTimezone: true }),
     removedBy: text('removed_by'),
@@ -310,6 +343,8 @@ export const chatMessages = pgTable(
   },
   (t) => [
     index('chat_messages_conversation_id_idx').on(t.conversationId),
+    check('chat_messages_attachment_valid', sql`(${t.attachmentKey} is null and ${t.attachmentName} is null and ${t.attachmentSize} is null) or
+      (${t.attachmentKey} is not null and ${t.attachmentName} is not null and ${t.attachmentSize} is not null and ${t.attachmentSize} between 1 and 4194304)`),
     index('chat_messages_unread_idx')
       .on(t.sender, t.conversationId)
       .where(sql`${t.readAt} is null`),

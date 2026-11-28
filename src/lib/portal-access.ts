@@ -2,3 +2,12 @@ export const staffAccountOnly =
   "This email is registered for the Staff Portal only.";
 export const customerAccountOnly =
   "This email is registered for the Customer Portal only.";
+
+export const accountBlocked =
+  "Account blocked. Please contact the site administrator.";
+export const sessionExpired = "Your session has expired. Please sign in again.";
+export type PortalSessionProblem = "blocked" | "expired";
+
+export function sessionProblemText(problem: PortalSessionProblem) {
+  return problem === "blocked" ? accountBlocked : sessionExpired;
+}

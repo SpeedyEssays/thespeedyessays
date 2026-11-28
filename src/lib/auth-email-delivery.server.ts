@@ -8,6 +8,35 @@ const maxWait = 10 * 60 * 1000;
 const retryDelay = 60 * 1000;
 const jobKey = "account-email";
 
+export type AuthEmailBinding = {
+  getByName(id: string): { fetch(request: Request): Promise<Response> };
+};
+
+const binding = new AsyncLocalStorage<AuthEmailBinding | undefined>();
+
+export function withAuthEmailBinding<T>(
+  env: AuthEmailBinding | undefined,
+  run: () => T,
+) {
+  return binding.run(env, run);
+}
+
+export async function queueAccountEmails(
+  id: string,
+  messages: GmailMessage[],
+  env = binding.getStore(),
+) {
+  if (!env) throw new Error("Account email delivery is unavailable.");
+  const saved = await env.getByName(id).fetch(
+    new Request("https://auth-email.internal/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(messages),
+    }),
+  );
+  if (!saved.ok) throw new Error("Account email could not be queued.");
+}
+
 type Delivery = { messages: GmailMessage[]; createdAt: number };
 type StoredDelivery = Delivery | "done";
 type StorageTransaction = {
@@ -49,7 +78,13 @@ export class AuthEmailDelivery {
     }
     if (!delivery) return;
 
-    if (Date.now() - delivery.createdAt >= maxWait) {
+    const welcome = delivery.messages.some((message) =>
+      message.id.startsWith("welcome:google:"),
+    );
+    if (
+      Date.now() - delivery.createdAt >=
+      (welcome ? 48 * 60 * 60 * 1000 : maxWait)
+    ) {
       console.warn("An account email expired while waiting for Gmail.");
       await this.updateDelivery(null);
       return;
@@ -70,15 +105,15 @@ export class AuthEmailDelivery {
       pending.length
         ? { messages: pending, createdAt: delivery.createdAt }
         : null,
+      welcome ? 15 * retryDelay : retryDelay,
     );
   }
 
-  private async updateDelivery(delivery: Delivery | null) {
+  private async updateDelivery(delivery: Delivery | null, retry = retryDelay) {
     await this.storage.transaction(async (transaction) => {
       await transaction.put(jobKey, delivery ?? "done");
-      await transaction.setAlarm(
-        Date.now() + (delivery ? retryDelay : maxWait),
-      );
+      await transaction.setAlarm(Date.now() + (delivery ? retry : maxWait));
     });
   }
 }
+import { AsyncLocalStorage } from "node:async_hooks";

@@ -68,6 +68,7 @@ function toView(
     paidAt: row.paidAt?.toISOString() ?? null,
     deliveredAt: row.deliveredAt?.toISOString() ?? null,
     deliveryVersion: row.deliveryVersion,
+    detailsRevision: row.detailsRevision,
     filesRevision: row.filesRevision,
     revisionStatus: customerRevisionStatus(row),
     approvedAt: (row.approvedAt ?? (row.status === 'approved' ? row.updatedAt : null))?.toISOString() ?? null,
@@ -126,7 +127,7 @@ export async function listAllOrders(
       tip: { amountCents: orderTips.amountCents, paidAt: orderTips.paidAt },
       lastSender: sql<string | null>`(
         select message.sender from ${orderMessages} message
-        where message.order_id = ${orders}."id" and message.removed_at is null and not message.file_uploaded
+        where message.order_id = ${orders}."id" and message.removed_at is null
         order by message.id desc limit 1
       )`,
     })
@@ -142,7 +143,6 @@ export async function listAllOrders(
     clientEmail: order.clientEmail,
     clientName: order.clientName,
     awaitingReply: lastSender === 'client',
-    detailsRevision: order.detailsRevision,
   }))
 }
 

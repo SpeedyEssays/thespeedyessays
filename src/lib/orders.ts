@@ -3,6 +3,7 @@
 
 import type { OrderService, PriceAdjustment } from './pricing'
 import type { OrderLanguage, OrderSoftware } from './order-requirements'
+import type { ChatAttachment } from './chat-message'
 
 export const orderStatuses = [
   'awaiting-payment',
@@ -183,6 +184,7 @@ export type OrderView = {
   paidAt: string | null
   deliveredAt: string | null
   deliveryVersion: number
+  detailsRevision: number
   filesRevision: number
   revisionStatus: ReturnType<typeof customerRevisionStatus>
   approvedAt: string | null
@@ -200,7 +202,6 @@ export type AdminOrderView = OrderView & {
   clientEmail: string
   clientName: string | null
   awaitingReply: boolean
-  detailsRevision: number
 }
 
 export type OrderMessageView = {
@@ -212,6 +213,7 @@ export type OrderMessageView = {
   at: string
   readAt: string | null
   fileUploaded: boolean
+  attachment: ChatAttachment | null
 }
 
 const allowedUploadExtensions = [

@@ -5,7 +5,8 @@ import { z } from 'zod'
 
 import { getDb } from '../../db'
 import { customerNotifications, discountCodes, orderFiles, orderMessages, orders, staffAvatars } from '../../db/schema'
-import { messageBody } from './chat-message'
+import { chatAttachmentView, chatMessageInput, readChatFields } from './chat-message'
+import { saveChatAttachment } from './chat-files.server'
 import { readCustomerProfile } from './customers.server'
 import { discountCodeInput, inactiveDiscountMessage, minimumDiscountMessage } from './discount-codes'
 import { requireAdmin, requireCustomer, requireUser } from './identity.functions'
@@ -90,6 +91,7 @@ const createOrderInput = z.object({
   submissionId: z.uuid(),
   agree: z.literal(true),
   hasFiles: z.boolean(),
+  placementFileIds: z.array(z.uuid()).default([]),
 }).refine(
   ({ slideCount, type, pages, wordCount }) => slideCount === undefined
     ? pages >= 1
@@ -146,6 +148,7 @@ export const createOrder = createServerFn({ method: 'POST' })
         .values({
           userId: context.user.id,
           submissionId: data.submissionId,
+          placementFileIds: data.placementFileIds,
           clientEmail: context.user.email,
           clientName: profile.displayName ?? context.user.name,
           type: data.type,
@@ -461,6 +464,8 @@ export const getOrderMessages = createServerFn({ method: 'GET' })
         supportAvatarId: staffAvatars.id,
         body: orderMessages.body,
         fileUploaded: orderMessages.fileUploaded,
+        attachmentName: orderMessages.attachmentName,
+        attachmentSize: orderMessages.attachmentSize,
         createdAt: orderMessages.createdAt,
         readAt: orderMessages.readAt,
       })
@@ -476,6 +481,7 @@ export const getOrderMessages = createServerFn({ method: 'GET' })
       supportAvatarId: m.supportAvatarId,
       body: m.body,
       fileUploaded: m.fileUploaded,
+      attachment: chatAttachmentView('order', m),
       at: m.createdAt.toISOString(),
       readAt: m.readAt?.toISOString() ?? null,
     }))
@@ -510,19 +516,16 @@ export const markOrderMessagesRead = createServerFn({ method: 'POST' })
 
 export const sendOrderMessage = createServerFn({ method: 'POST' })
   .middleware([requireUser])
-  .validator(
-    z.object({
-      code: z.string().max(20),
-      body: messageBody,
-    }),
-  )
+  .validator((data: FormData) =>
+    chatMessageInput.safeExtend({ code: z.string().max(20) }).parse(readChatFields(data)))
   .handler(async ({ data, context }) => {
     const { isAdmin, supportName, id } = context.user
     if (isAdmin && !supportName) throw new Error(supportNameRequired)
     const order = await findAccessibleOrder(data.code, context.user)
     if (!order) throw new Error('Order not found.')
+    const attachment = await saveChatAttachment(`order/${order.id}`, id, data)
     await getDb().transaction(async (tx) => {
-      await tx
+      const [message] = await tx
         .insert(orderMessages)
         .values({
           orderId: order.id,
@@ -530,11 +533,10 @@ export const sendOrderMessage = createServerFn({ method: 'POST' })
           supportName: isAdmin ? supportName : null,
           supportUserId: isAdmin ? id : null,
           body: data.body,
+          ...attachment,
         })
-      await tx
-        .update(orders)
-        .set({ updatedAt: new Date() })
-        .where(eq(orders.id, order.id))
+        .onConflictDoNothing({ target: orderMessages.attachmentKey }).returning()
+      if (message) await tx.update(orders).set({ updatedAt: new Date() }).where(eq(orders.id, order.id))
     })
     return { ok: true }
   })

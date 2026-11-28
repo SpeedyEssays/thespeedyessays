@@ -3,24 +3,26 @@ import { MessageCircle, Volume2, X } from 'lucide-react'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { ChatThread } from '@/components/chat-thread'
+import { chatPayload, type ChatAttachmentDraft } from '@/lib/chat-message'
 import { markVisitorChatRead, readVisitorChat, sendVisitorChat } from '@/lib/chat.functions'
 import { getServerUser } from '@/lib/identity.functions'
 import { getOnlineSupport } from '@/lib/staff-presence.functions'
 import { useInboxData } from '@/lib/use-inbox-data'
 
 const load = () => readVisitorChat()
-const send = (body: string) => sendVisitorChat({ data: { body } })
+const send = (body: string, attachment?: ChatAttachmentDraft) => sendVisitorChat({ data: chatPayload({ body }, attachment) })
 const markRead = (through: number) => markVisitorChatRead({ data: { through } })
 const greeting = 'Hi there, how can we help you?'
 const priceGreeting = 'Looking for a better price? Tell me what you need, and I’ll see what I can do.'
 const greetingDismissed = 'se-chat-greeting-dismissed'
 const alertPlayed = 'se-chat-pop-played'
 
-export function SupportChat({ onRead }: { onRead?: () => void }) {
+export function SupportChat({ onRead, canAttach = false }: { onRead?: () => void; canAttach?: boolean }) {
   return (
     <ChatThread
       load={load}
       send={send}
+      canAttach={canAttach}
       markRead={markRead}
       onRead={onRead}
       ownSender="visitor"
@@ -32,7 +34,7 @@ export function SupportChat({ onRead }: { onRead?: () => void }) {
 
 export function ChatWidget() {
   const [open, setOpen] = useState(false)
-  const [chatAccess, setChatAccess] = useState<'checking' | 'staff' | 'visitor'>('checking')
+  const [chatAccess, setChatAccess] = useState<'checking' | 'staff' | 'customer' | 'visitor'>('checking')
   const [showGreeting, setShowGreeting] = useState(false)
   const greetingTimer = useRef<number | undefined>(undefined)
   const audio = useRef<HTMLAudioElement>(null)
@@ -169,7 +171,7 @@ export function ChatWidget() {
               <Link to="/admin" search={{ tab: 'chat' }}>Open staff chat inbox</Link>
             </Button>
           ) : (
-            <SupportChat />
+            <SupportChat canAttach={chatAccess === 'customer'} />
           )}
         </aside>
       )}
@@ -184,7 +186,7 @@ export function ChatWidget() {
             playAlert()
             setChatAccess('checking')
             void getServerUser().then(
-              (user) => setChatAccess(user?.isAdmin ? 'staff' : 'visitor'),
+              (user) => setChatAccess(user ? user.isAdmin ? 'staff' : 'customer' : 'visitor'),
               () => setChatAccess('visitor'),
             )
           }

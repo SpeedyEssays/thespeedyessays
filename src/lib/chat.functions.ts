@@ -17,14 +17,14 @@ import {
 } from '../../db/schema'
 import { activeCustomer, touchCustomerPresence } from './customer-presence.server'
 import { findCustomerAccount } from './customers.server'
-import { messageBody } from './chat-message'
+import { chatAttachmentView, chatMessageInput, readChatFields } from './chat-message'
+import { saveChatAttachment } from './chat-files.server'
 import { requireAdmin, requireCustomer } from './identity.functions'
-import { staffAccountOnly } from './portal-access'
+import { accountBlocked, staffAccountOnly } from './portal-access'
 import { orderCode } from './orders'
-import { readSessionUser, supportChatCookie } from './session.server'
+import { readPortalSession, supportChatCookie } from './session.server'
 import { supportNameRequired } from './support-name'
 
-const messageInput = z.object({ body: messageBody })
 const staffThread = z.object({ id: z.uuid() })
 const readThrough = z.object({
   through: z.number().int().positive().max(2147483647),
@@ -44,6 +44,8 @@ async function messagesFor(conversationId: string, guestOnly = false) {
       supportName: chatMessages.supportName,
       supportAvatarId: staffAvatars.id,
       body: chatMessages.body,
+      attachmentName: chatMessages.attachmentName,
+      attachmentSize: chatMessages.attachmentSize,
       at: chatMessages.createdAt,
       readAt: chatMessages.readAt,
     })
@@ -58,8 +60,9 @@ async function messagesFor(conversationId: string, guestOnly = false) {
     .orderBy(desc(chatMessages.id))
     .limit(200)
     .then((rows) =>
-      rows.reverse().map((row) => ({
+      rows.reverse().map(({ attachmentName, attachmentSize, ...row }) => ({
         ...row,
+        attachment: chatAttachmentView('website', { id: row.id, attachmentName, attachmentSize }),
         at: row.at.toISOString(),
         readAt: row.readAt?.toISOString() ?? null,
       })),
@@ -155,7 +158,8 @@ async function openGuestConversation(db: ChatDb, token: string) {
 }
 
 async function visitorChatUser() {
-  const user = await readSessionUser()
+  const { user, problem } = await readPortalSession()
+  if (problem === 'blocked') throw new Error(accountBlocked)
   if (user?.isAdmin) throw new Error(staffAccountOnly)
   return user
 }
@@ -208,9 +212,10 @@ export const markVisitorChatRead = createServerFn({ method: 'POST' })
   })
 
 export const sendVisitorChat = createServerFn({ method: 'POST' })
-  .validator(messageInput)
+  .validator((data: FormData) => chatMessageInput.parse(readChatFields(data)))
   .handler(async ({ data }) => {
     const user = await visitorChatUser()
+    if (data.file && !user) throw new Error('Sign in as a customer to share a file.')
     const token = visitorToken()
     const guestToken = await getDb().transaction(async (tx) => {
       const conversation = user
@@ -233,13 +238,16 @@ export const sendVisitorChat = createServerFn({ method: 'POST' })
         )
       if (count >= 8)
         throw new Error('Please wait a minute before sending another message.')
+      const attachment = user ? await saveChatAttachment(`website/${conversation.id}`, user.id, data) : {}
       await tx
         .insert(chatMessages)
         .values({
           conversationId: conversation.id,
           sender: 'visitor',
           body: data.body,
+          ...attachment,
         })
+        .onConflictDoNothing({ target: chatMessages.attachmentKey })
       return 'visitorToken' in conversation ? conversation.visitorToken : null
     })
     if (typeof guestToken === 'string') {
@@ -287,7 +295,7 @@ export const listSupportChats = createServerFn({ method: 'GET' })
         email: chatConversations.email,
         at: chatConversations.lastMessageAt,
         latest: sql<string | null>`(
-          select left(cm.body, 240) from ${chatMessages} cm where cm.conversation_id = ${chatConversations}."id"
+          select coalesce(nullif(left(cm.body, 240), ''), cm.attachment_name) from ${chatMessages} cm where cm.conversation_id = ${chatConversations}."id"
           and cm.removed_at is null order by cm.id desc limit 1
         )`,
         sender: sql<string | null>`(
@@ -418,7 +426,8 @@ export const getStaffInboxCounts = createServerFn({ method: 'GET' })
 
 export const sendSupportChat = createServerFn({ method: 'POST' })
   .middleware([requireAdmin])
-  .validator(staffThread.extend(messageInput.shape))
+  .validator((data: FormData) =>
+    chatMessageInput.safeExtend(staffThread.shape).parse(readChatFields(data)))
   .handler(async ({ context, data }) => {
     const { supportName } = context.user
     if (!supportName) throw new Error(supportNameRequired)
@@ -429,6 +438,7 @@ export const sendSupportChat = createServerFn({ method: 'POST' })
         .where(eq(chatConversations.id, data.id))
         .returning({ id: chatConversations.id })
       if (!conversation) throw new Error('Conversation not found.')
+      const attachment = await saveChatAttachment(`website/${conversation.id}`, context.user.id, data)
       await tx
         .insert(chatMessages)
         .values({
@@ -437,7 +447,9 @@ export const sendSupportChat = createServerFn({ method: 'POST' })
           body: data.body,
           supportName,
           supportUserId: context.user.id,
+          ...attachment,
         })
+        .onConflictDoNothing({ target: chatMessages.attachmentKey })
     })
     return { ok: true }
   })

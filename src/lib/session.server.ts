@@ -8,6 +8,7 @@ import { getUser as getNetlifyUser } from '@netlify/identity'
 import { createServerClient } from '@supabase/ssr'
 import { supabaseConfig, useSupabase } from './supabase-config'
 import { supportNameInput } from './support-name'
+import type { PortalSessionProblem } from './portal-access'
 
 export const supportChatCookie = 'se_support'
 
@@ -20,34 +21,43 @@ export type SessionUser = {
   supportName: string | null
 }
 
-export async function readSessionUser(): Promise<SessionUser | null> {
+type PortalSession = { user: SessionUser | null; problem?: PortalSessionProblem }
+
+export async function readPortalSession(): Promise<PortalSession> {
   setResponseHeader('Cache-Control', 'private, no-store')
   if (!useSupabase) {
     const user = await getNetlifyUser()
-    if (!user) return null
+    if (!user) return { user: null }
     const isAdmin = !!user.roles?.includes('admin')
     const supportName = supportNameInput.safeParse(
       user.name?.trim().split(/\s+/, 1)[0],
     )
-    return {
+    return { user: {
       id: user.id,
       name: user.name ?? null,
       email: user.email ?? '',
       isAdmin,
       canManageStaff: false,
       supportName: isAdmin && supportName.success ? supportName.data : null,
-    }
+    } }
   }
 
+  const hadSession = supabaseSessionCookies().some((name) => !name.endsWith('-code-verifier'))
   const auth = supabaseServerAuth()
   const { data, error } = await auth.getUser()
-  if (error || !data.user?.email || !data.user.email_confirmed_at) return null
+  if (error?.code === 'user_banned' || data.user?.app_metadata.staff_portal_blocked === true)
+    return { user: null, problem: 'blocked' }
+  if (error || !data.user?.email || !data.user.email_confirmed_at) {
+    const expired = hadSession && (!error || error.name === 'AuthSessionMissingError' ||
+      ['session_not_found', 'refresh_token_not_found', 'refresh_token_already_used', 'bad_jwt'].includes(error.code ?? ''))
+    return { user: null, problem: expired ? 'expired' : undefined }
+  }
 
   const { id, email, user_metadata, app_metadata } = data.user
   const roles = Array.isArray(app_metadata.roles) ? app_metadata.roles : []
   const isAdmin = roles.includes('admin')
   const supportName = supportNameInput.safeParse(app_metadata.support_name)
-  return {
+  return { user: {
     id,
     email,
     name:
@@ -57,7 +67,11 @@ export async function readSessionUser(): Promise<SessionUser | null> {
     isAdmin,
     canManageStaff: isAdmin && roles.includes('staff_manager'),
     supportName: isAdmin && supportName.success ? supportName.data : null,
-  }
+  } }
+}
+
+export async function readSessionUser(): Promise<SessionUser | null> {
+  return (await readPortalSession()).user
 }
 
 function supabaseServerAuth() {
@@ -74,15 +88,19 @@ function supabaseServerAuth() {
   }).auth
 }
 
-export async function signOutBrowserSession() {
+function supabaseSessionCookies() {
   const { url } = supabaseConfig()
   const cookie = `sb-${new URL(url).hostname.split('.')[0]}-auth-token`
-  const authCookies = Object.keys(getCookies()).filter(
+  return Object.keys(getCookies()).filter(
     (name) =>
       name === cookie ||
       name.startsWith(`${cookie}.`) ||
       name.startsWith(`${cookie}-`),
   )
+}
+
+export async function signOutBrowserSession() {
+  const authCookies = supabaseSessionCookies()
   try {
     if (authCookies.length)
       await supabaseServerAuth().signOut({ scope: 'local' })

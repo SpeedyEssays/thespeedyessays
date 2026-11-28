@@ -4,10 +4,17 @@ import {
   requireCustomer,
   requireUser,
 } from "./identity.functions";
-import { customerAccountOnly, staffAccountOnly } from "./portal-access";
-import { readSessionUser } from "./session.server";
+import {
+  accountBlocked,
+  customerAccountOnly,
+  staffAccountOnly,
+} from "./portal-access";
+import { readPortalSession } from "./session.server";
 
-vi.mock("./session.server", () => ({ readSessionUser: vi.fn() }));
+vi.mock("./session.server", () => ({
+  readPortalSession: vi.fn(),
+  readSessionUser: vi.fn(),
+}));
 
 const customer = {
   id: "customer",
@@ -26,11 +33,26 @@ const staff = {
 };
 
 it("rejects a signed-in customer at the staff server boundary", async () => {
-  vi.mocked(readSessionUser).mockResolvedValue(customer);
+  vi.mocked(readPortalSession).mockResolvedValue({ user: customer });
   const next = vi.fn();
   await expect(
     requireAdmin.options.server?.({ next } as never),
   ).rejects.toThrow(customerAccountOnly);
+  expect(next).not.toHaveBeenCalled();
+});
+
+it("blocks current staff actions when the account is locked", async () => {
+  vi.mocked(readPortalSession).mockResolvedValue({
+    user: null,
+    problem: "blocked",
+  });
+  const next = vi.fn();
+  await expect(
+    requireAdmin.options.server?.({ next } as never),
+  ).rejects.toThrow(accountBlocked);
+  await expect(requireUser.options.server?.({ next } as never)).rejects.toThrow(
+    accountBlocked,
+  );
   expect(next).not.toHaveBeenCalled();
 });
 

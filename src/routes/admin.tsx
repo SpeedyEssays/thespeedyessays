@@ -19,6 +19,7 @@ import { StaffCampaigns } from '@/components/staff-campaigns'
 import { StaffCustomerPresence } from '@/components/staff-customer-presence'
 import { StaffCustomers } from '@/components/staff-customers'
 import { StaffOrderDetails } from '@/components/staff-order-details'
+import { StaffOrderEditAccess } from '@/components/order-edit-access'
 import { StaffOrderEmail } from '@/components/staff-order-email'
 import { StaffOrderPrice } from '@/components/staff-order-price'
 import { StaffOrderRequests } from '@/components/staff-order-requests'
@@ -36,7 +37,8 @@ import {
   removeWebsiteReply,
   sendSupportChat,
 } from '@/lib/chat.functions'
-import { getServerUser } from '@/lib/identity.functions'
+import { getPortalSession } from '@/lib/identity.functions'
+import { chatPayload, type ChatAttachmentDraft } from '@/lib/chat-message'
 import { listDiscountCodes } from '@/lib/discount-codes.functions'
 import { hasOpenDeadline, isDeadlinePast } from '@/lib/order-deadline'
 import { canCheckout, orderStatuses, statusMeta, type AdminOrderView, type OrderStatus } from '@/lib/orders'
@@ -77,9 +79,9 @@ const staffPages = [
 export const Route = createFileRoute('/admin')({
   validateSearch: (search) => searchSchema.parse(search),
   beforeLoad: async ({ location, search }) => {
-    const user = await getServerUser()
+    const { user, problem } = await getPortalSession()
     if (!user)
-      throw redirect({ to: '/account', search: { next: location.href } })
+      throw redirect({ to: '/account', search: { next: location.href, session: problem } })
     if (!user.isAdmin) {
       throw redirect({
         to: '/account',
@@ -453,6 +455,7 @@ function StaffOrders({
                     setNotice(message)
                   }}
                 />
+                <StaffOrderEditAccess key={order.code} code={order.code} />
                 <StaffOrderDetails
                   key={order.detailsRevision}
                   order={order}
@@ -637,7 +640,7 @@ function SupportConversation({
   const { supportName } = Route.useRouteContext()
   const load = useCallback(() => readSupportChat({ data: { id } }), [id])
   const send = useCallback(
-    (body: string) => sendSupportChat({ data: { id, body } }),
+    (body: string, attachment?: ChatAttachmentDraft) => sendSupportChat({ data: chatPayload({ id, body }, attachment) }),
     [id],
   )
   const markRead = useCallback(
@@ -646,6 +649,7 @@ function SupportConversation({
   )
   return (
     <ChatThread
+      canAttach
       load={load}
       send={send}
       markRead={markRead}

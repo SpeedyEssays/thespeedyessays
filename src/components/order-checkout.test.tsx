@@ -15,6 +15,7 @@ import {
 const stubs = vi.hoisted(() => ({
   checkout: true,
   createOrder: vi.fn(),
+  uploadCustomerOrderFile: vi.fn(),
   startCheckout: vi.fn(),
   lookupDiscountCode: vi.fn(),
 }));
@@ -43,8 +44,10 @@ vi.mock("@/components/portal-shell", () => ({
     <main>{children}</main>
   ),
 }));
-vi.mock("@/lib/identity.functions", () => ({ getServerUser: vi.fn() }));
-vi.mock("@/lib/files.functions", () => ({ uploadOrderFile: vi.fn() }));
+vi.mock("@/lib/identity.functions", () => ({ getPortalSession: vi.fn() }));
+vi.mock("@/lib/customer-file-upload", () => ({
+  uploadCustomerOrderFile: stubs.uploadCustomerOrderFile,
+}));
 vi.mock("@/lib/orders.functions", () => ({ createOrder: stubs.createOrder }));
 vi.mock("@/lib/discount-codes.functions", () => ({
   lookupDiscountCode: stubs.lookupDiscountCode,
@@ -85,6 +88,7 @@ beforeEach(() => {
   );
   stubs.checkout = true;
   stubs.createOrder.mockReset().mockResolvedValue({ code });
+  stubs.uploadCustomerOrderFile.mockReset().mockResolvedValue({ ok: true });
   stubs.startCheckout.mockReset().mockResolvedValue({ url: "#test-checkout" });
   stubs.lookupDiscountCode.mockReset();
   window.location.hash = "";
@@ -92,7 +96,7 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-async function reviewOrder() {
+async function reviewOrder(files: File[] = []) {
   const user = userEvent.setup();
   render(<OrderPage />);
   await user.click(screen.getByRole("combobox", { name: "Subject" }));
@@ -107,10 +111,30 @@ async function reviewOrder() {
     screen.getByLabelText("Paper instructions"),
     "Sample instructions for the checkout test.",
   );
+  if (files.length)
+    await user.upload(screen.getByLabelText(/Drag files here/), files);
   await user.click(screen.getByRole("button", { name: "Continue" }));
   await user.click(screen.getByRole("checkbox", { name: /I agree to/ }));
   return user;
 }
+
+it("registers every placement file before uploading, including large and unusual files", async () => {
+  const files = [
+    new File([new Uint8Array(5 * 1024 * 1024)], "brief.bin"),
+    ...Array.from(
+      { length: 10 },
+      (_, index) => new File(["Reference"], `reference-${index}.txt`),
+    ),
+  ];
+  const user = await reviewOrder(files);
+  await user.click(screen.getByRole("button", { name: "Save and pay later" }));
+  await screen.findByRole("heading", { name: `Order ${code} saved` });
+  const planned = stubs.createOrder.mock.calls[0][0].data.placementFileIds;
+  expect(new Set(planned).size).toBe(files.length);
+  expect(stubs.uploadCustomerOrderFile.mock.calls).toEqual(
+    files.map((file, index) => [code, planned[index], file]),
+  );
+});
 
 it("saves the order before opening checkout", async () => {
   const user = await reviewOrder();

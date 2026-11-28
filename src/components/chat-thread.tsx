@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Paperclip } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { customerGreeting, supportSenderLabel, withoutCustomerGreeting } from '@/lib/customer-greeting'
+import type { ChatAttachment, ChatAttachmentDraft } from '@/lib/chat-message'
+import { checkOrderFile, formatBytes, orderFileAccept } from '@/lib/orders'
 import { LocalTime } from './local-time'
 import { RemoveFromPortal } from './remove-from-portal'
 import { StaffAvatar } from './staff-avatar'
@@ -15,6 +18,7 @@ type Message = {
   at: string
   readAt?: string | null
   fileUploaded?: boolean
+  attachment?: ChatAttachment | null
 }
 
 function mergeMessages(current: Message[] | null, rows: Message[]) {
@@ -37,9 +41,10 @@ export function ChatThread({
   otherLabel,
   emptyText,
   replyNotice,
+  canAttach = false,
 }: {
   load: () => Promise<Message[]>
-  send: (body: string) => Promise<unknown>
+  send: (body: string, attachment?: ChatAttachmentDraft) => Promise<unknown>
   markRead?: (through: number) => Promise<unknown>
   onRead?: () => void
   removeReply?: (id: number) => Promise<unknown>
@@ -48,10 +53,13 @@ export function ChatThread({
   otherLabel: string
   emptyText: string
   replyNotice?: string
+  canAttach?: boolean
 }) {
   const composingAsSupport = ownSender === 'agent' || ownSender === 'support'
   const [messages, setMessages] = useState<Message[] | null>(null)
   const [body, setBody] = useState('')
+  const [attachment, setAttachment] = useState<ChatAttachmentDraft | null>(null)
+  const [attachmentError, setAttachmentError] = useState('')
   const draft = composingAsSupport ? withoutCustomerGreeting(body) : body.trim()
   const [pending, setPending] = useState(false)
   const [sendError, setSendError] = useState(false)
@@ -61,6 +69,7 @@ export function ChatThread({
   const [reading, setReading] = useState(false)
   const [markedThrough, setMarkedThrough] = useState(0)
   const log = useRef<HTMLDivElement>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
   const markPending = useRef(false)
   const latestLoad = useRef(0)
   const lastMessageId = messages?.at(-1)?.id
@@ -138,12 +147,14 @@ export function ChatThread({
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (!draft || pending) return
+    if ((!draft && !attachment) || pending) return
     setPending(true)
     setSendError(false)
     try {
-      await send(draft)
+      if (attachment) await send(draft, attachment)
+      else await send(draft)
       setBody('')
+      setAttachment(null)
       if (unreadThrough) void confirmRead(unreadThrough)
       await refresh()
     } catch {
@@ -191,6 +202,13 @@ export function ChatThread({
                 <p className="wrap-anywhere whitespace-pre-wrap text-sm leading-relaxed">
                   {fromSupport ? withoutCustomerGreeting(message.body) : message.body}
                 </p>
+                {message.attachment && (
+                  <a href={message.attachment.href} className="mt-2 flex w-fit max-w-full items-center gap-2 rounded-md border bg-card px-2.5 py-1.5 text-sm text-primary hover:underline dark:text-foreground" download>
+                    <Paperclip className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span className="wrap-anywhere">{message.attachment.name}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground">{formatBytes(message.attachment.size)}</span>
+                  </a>
+                )}
                 {ownMessage && message.readAt !== undefined && (
                   <p className={`mt-1 text-right text-xs ${
                     message.readAt
@@ -253,11 +271,40 @@ export function ChatThread({
             rows={2}
             value={body}
             onChange={(event) => setBody(event.target.value)}
-            required
+            required={!attachment}
           />
-          <Button disabled={pending || !draft} size="sm">
-            {pending ? 'Sending…' : 'Send message'}
-          </Button>
+          {attachment && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="min-w-0 wrap-anywhere">{attachment.file.name}</span>
+              <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => setAttachment(null)}>Remove attachment</Button>
+            </div>
+          )}
+          {attachmentError && <p role="alert" className="text-sm text-destructive">{attachmentError}</p>}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button disabled={pending || (!draft && !attachment)} size="sm">
+              {pending ? 'Sending…' : 'Send message'}
+            </Button>
+            {canAttach && (
+              <>
+                <input ref={fileInput} type="file" aria-label="Chat attachment" className="hidden" accept={orderFileAccept}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    event.target.value = ''
+                    if (!file) return
+                    if (!checkOrderFile(file)) {
+                      setAttachmentError('Choose a supported file up to 4 MB.')
+                      return
+                    }
+                    setAttachmentError('')
+                    setAttachment({ file, id: crypto.randomUUID() })
+                  }} />
+                <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => fileInput.current?.click()}>
+                  <Paperclip /> Attach file
+                </Button>
+                <span className="text-xs text-muted-foreground">Up to 4 MB</span>
+              </>
+            )}
+          </div>
         </form>
       )}
     </div>

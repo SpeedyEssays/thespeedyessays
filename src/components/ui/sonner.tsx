@@ -8,11 +8,19 @@ import {
   TriangleAlertIcon,
 } from 'lucide-react'
 import { Toaster as Sonner, type ToasterProps } from 'sonner'
+import { useEffect } from 'react'
+import { showPendingPortalSuccess } from '@/lib/portal-toasts'
 
 const Toaster = ({ ...props }: ToasterProps) => {
+  useEffect(showPendingPortalSuccess, [])
   return (
     <Sonner
       theme="light"
+      position="bottom-left"
+      closeButton
+      richColors
+      duration={5000}
+      visibleToasts={3}
       className="toaster group"
       icons={{
         success: <CircleCheckIcon className="size-4" />,

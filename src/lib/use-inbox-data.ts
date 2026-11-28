@@ -1,4 +1,5 @@
 import { useEffect, useReducer, useState } from 'react'
+import { handlePortalSessionError } from './portal-toasts'
 
 export function useInboxData<T>(load: () => Promise<T>, interval = 10_000, enabled = true) {
   const [data, setData] = useState<T | null>(null)
@@ -19,8 +20,8 @@ export function useInboxData<T>(load: () => Promise<T>, interval = 10_000, enabl
             setError(false)
           }
         }
-      } catch {
-        if (active) setError(true)
+      } catch (error) {
+        if (active && !handlePortalSessionError(error)) setError(true)
       } finally {
         if (active) timer = setTimeout(poll, interval)
       }

@@ -69,6 +69,12 @@ vi.mock("@tanstack/react-router", () => ({
   ),
 }));
 vi.mock("@/components/chat-thread", () => ({ ChatThread: () => null }));
+vi.mock("@/lib/order-edit.functions", () => ({
+  getOrderEditRequest: vi.fn().mockResolvedValue(null),
+  requestOrderEdit: vi.fn(),
+  reviewOrderEdit: vi.fn(),
+  saveCustomerOrderEdit: vi.fn(),
+}));
 vi.mock("@/lib/feedback.functions", () => ({
   saveOrderFeedback: stubs.saveOrderFeedback,
 }));

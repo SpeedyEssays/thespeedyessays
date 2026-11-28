@@ -8,6 +8,7 @@ import { supportNameInput } from './support-name'
 type AdminAccount = {
   email: string
   canManageStaff: boolean
+  blocked: boolean
   supportName: string | null
 }
 
@@ -22,6 +23,7 @@ function activeStaffManager(id: string) {
       and actor.email_confirmed_at is not null
       and actor.deleted_at is null
       and (actor.banned_until is null or actor.banned_until <= now())
+      and actor.raw_app_meta_data->'staff_portal_blocked' is distinct from 'true'::jsonb
       and actor.raw_app_meta_data->'roles' @> '["admin","staff_manager"]'::jsonb
   )`
 }
@@ -31,6 +33,7 @@ export const listPortalAdmins = createServerFn({ method: 'GET' })
   .handler(async () => {
     const { rows } = await getDb().execute<AdminAccount>(sql`
       select email, raw_app_meta_data->'roles' ? 'staff_manager' as "canManageStaff",
+        raw_app_meta_data->'staff_portal_blocked' is not distinct from 'true'::jsonb as blocked,
         raw_app_meta_data->>'support_name' as "supportName"
       from auth.users
       where email is not null
@@ -41,6 +44,25 @@ export const listPortalAdmins = createServerFn({ method: 'GET' })
       order by "canManageStaff" desc, lower(email)
       limit 200`)
     return rows
+  })
+
+export const setStaffPortalBlocked = createServerFn({ method: 'POST' })
+  .middleware([requireStaffManager])
+  .validator(z.object({ email: z.email().max(320), blocked: z.boolean() }))
+  .handler(async ({ context, data }) => {
+    const { rows } = await getDb().execute<{ email: string }>(sql`
+      update auth.users
+      set raw_app_meta_data = raw_app_meta_data || jsonb_build_object('staff_portal_blocked', ${data.blocked}::boolean),
+          updated_at = now()
+      where lower(email) = ${data.email.toLowerCase()}
+        and id <> ${context.user.id}::uuid
+        and email_confirmed_at is not null and deleted_at is null
+        and raw_app_meta_data->'roles' @> '["admin"]'::jsonb
+        and not (raw_app_meta_data->'roles' ? 'staff_manager')
+        and ${activeStaffManager(context.user.id)}
+      returning email`)
+    if (!rows.length) throw new Error('Choose a support account. Owner accounts are protected.')
+    return { blocked: data.blocked }
   })
 
 export const grantPortalAdmin = createServerFn({ method: 'POST' })

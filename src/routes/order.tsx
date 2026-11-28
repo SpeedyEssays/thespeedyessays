@@ -14,13 +14,14 @@ import { PortalShell } from '@/components/portal-shell'
 import { DiscountCodeField } from '@/components/discount-code-field'
 import { OrderLengthField, OrderServiceField, PaperTypeField, SpeakerNotesField } from '@/components/order-options'
 import { OrderLanguageField, OrderSoftwareField } from '@/components/order-requirement-fields'
-import { getServerUser } from '@/lib/identity.functions'
-import { uploadOrderFile } from '@/lib/files.functions'
+import { getPortalSession } from '@/lib/identity.functions'
+import { handlePortalSessionError, showPortalSuccessOnNextPage } from '@/lib/portal-toasts'
+import { uploadCustomerOrderFile } from '@/lib/customer-file-upload'
 import { discountCodeInput, inactiveDiscountMessage, minimumDiscountMessage, type DiscountQuote } from '@/lib/discount-codes'
 import { lookupDiscountCode } from '@/lib/discount-codes.functions'
 import { createOrder } from '@/lib/orders.functions'
 import { isCheckoutAvailable, startCheckout } from '@/lib/payments.functions'
-import { checkOrderFile, MAX_ORDER_FILES_PER_UPLOAD, orderFileAccept } from '@/lib/orders'
+import { formatBytes } from '@/lib/orders'
 import {
   orderLanguages,
   orderSoftware,
@@ -88,8 +89,8 @@ export const Route = createFileRoute('/order')({
     discount: discountCodeInput.safeParse(search.discount).data,
   }),
   beforeLoad: async ({ location }) => {
-    const user = await getServerUser()
-    if (!user) throw redirect({ to: '/account', search: { next: location.href } })
+    const { user, problem } = await getPortalSession()
+    if (!user) throw redirect({ to: '/account', search: { next: location.href, session: problem } })
     if (user.isAdmin)
       throw redirect({ to: '/account', search: { next: location.href, denied: true } })
     return { user }
@@ -126,7 +127,7 @@ type FormState = {
   deadline: DeadlineId
   extras: Extras
   instructions: string
-  files: File[]
+  files: { file: File; id: string }[]
   agree: boolean
 }
 
@@ -212,11 +213,7 @@ function OrderPage() {
   }
 
   function addFiles(files: File[]) {
-    if (files.some((file) => !checkOrderFile(file)) || form.files.length + files.length > MAX_ORDER_FILES_PER_UPLOAD) {
-      toast.error('Choose up to eight supported files, no larger than 4 MB each.')
-      return
-    }
-    set('files', [...form.files, ...files])
+    set('files', [...form.files, ...files.map((file) => ({ file, id: crypto.randomUUID() }))])
   }
 
   async function next(continueToPayment: boolean) {
@@ -250,32 +247,32 @@ function OrderPage() {
         discountCode: discount?.code,
         agree: true,
         hasFiles: form.files.length > 0,
+        placementFileIds: form.files.map(({ id }) => id),
         submissionId: submission.current,
       } })
       const failedFiles: string[] = []
-      for (const file of form.files) {
-        const data = new FormData()
-        data.set('code', code)
-        data.set('kind', 'brief')
-        data.set('uploadId', crypto.randomUUID())
-        data.set('file', file)
+      for (const { file, id } of form.files) {
         try {
-          await uploadOrderFile({ data })
-        } catch {
-          failedFiles.push(file.name)
+          await uploadCustomerOrderFile(code, id, file)
+        } catch (error) {
+          failedFiles.push(error instanceof Error ? `${file.name} · ${error.message}` : file.name)
         }
       }
       let checkoutFailed = false
       if (continueToPayment && failedFiles.length === 0) {
         try {
           const { url } = await startCheckout({ data: { code } })
+          showPortalSuccessOnNextPage(`Order ${code} saved.`)
           window.location.assign(url)
         } catch {
           checkoutFailed = true
         }
       }
       setPlaced({ code, failedFiles, checkoutFailed })
+      if (!continueToPayment || failedFiles.length || checkoutFailed)
+        toast.success(`Order ${code} saved.`, { id: `order-saved-${code}` })
     } catch (error) {
+      if (handlePortalSessionError(error)) return
       const message = error instanceof Error ? error.message : ''
       toast.error([inactiveDiscountMessage, minimumDiscountMessage].includes(message)
         ? message : 'Your order couldn’t be saved. Check your details or try again.')
@@ -543,29 +540,31 @@ function OrderPage() {
                 >
                   <FileUp className="size-8 text-muted-foreground" />
                   <span className="mt-3 text-sm font-medium">Drag files here or click to browse</span>
-                  <span className="mt-1 text-xs text-muted-foreground">Documents, spreadsheets, images, media and archives · up to 4 MB each</span>
+                  <span className="mt-1 text-xs text-muted-foreground">Select as many supporting files as you need.</span>
                   <input
                     id="files"
                     type="file"
                     multiple
                     className="sr-only"
-                    accept={orderFileAccept}
-                    onChange={(e) => addFiles(Array.from(e.target.files ?? []))}
+                    onChange={(e) => {
+                      addFiles(Array.from(e.target.files ?? []))
+                      e.target.value = ''
+                    }}
                   />
                 </label>
                 {form.files.length > 0 && (
                   <ul className="mt-3 space-y-2">
-                    {form.files.map((f, i) => (
-                      <li key={`${f.name}-${i}`} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+                    {form.files.map(({ file: f, id }) => (
+                      <li key={id} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
                         <Paperclip className="size-4 text-muted-foreground" />
                         <span className="flex-1 truncate">{f.name}</span>
-                        <span className="text-xs text-muted-foreground">{Math.max(1, Math.round(f.size / 1024))} KB</span>
+                        <span className="text-xs text-muted-foreground">{formatBytes(f.size)}</span>
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon-xs"
                           aria-label={`Remove ${f.name}`}
-                          onClick={() => set('files', form.files.filter((_, j) => j !== i))}
+                          onClick={() => set('files', form.files.filter((entry) => entry.id !== id))}
                         >
                           <X />
                         </Button>

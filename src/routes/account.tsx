@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { z } from 'zod'
+import { toast } from 'sonner'
 import {
   acceptInvite,
   handleAuthCallback,
@@ -14,7 +15,10 @@ import {
   signup,
   type AccountEmailLinkType,
 } from '@/lib/account-client'
-import { customerAccountOnly, staffAccountOnly } from '@/lib/portal-access'
+import { accountBlocked, customerAccountOnly, sessionExpired, sessionProblemText, staffAccountOnly } from '@/lib/portal-access'
+import { getPortalSession } from '@/lib/identity.functions'
+import { sendGoogleWelcome } from '@/lib/google-welcome.functions'
+import { showPortalSuccessOnNextPage } from '@/lib/portal-toasts'
 import { useSupabase } from '@/lib/supabase-config'
 
 import { PageShell } from '@/components/site/page-shell'
@@ -34,9 +38,11 @@ const emailLinkActions: Record<AccountEmailLinkType, string> = {
 }
 
 function accountError(mode: Mode, error: unknown) {
+  if (error instanceof Error && [accountBlocked, sessionExpired].includes(error.message)) return error.message
   const details = error as { code?: string; status?: number } | null | undefined
   const code = details?.code
   const status = details?.status
+  if (code === 'user_banned') return accountBlocked
   if (
     status === 429 ||
     code === 'over_email_send_rate_limit' ||
@@ -73,6 +79,21 @@ function accountError(mode: Mode, error: unknown) {
   return 'We couldn’t complete this request. Check your details or request a new link.'
 }
 
+async function openSignedInPortal(destination: string, message: string, google = false) {
+  if (useSupabase) {
+    const { user, problem } = await getPortalSession()
+    if (!user) throw new Error(sessionProblemText(problem ?? 'expired'))
+    const staffPortal = /^\/admin(?:\?|$)/.test(destination)
+    if (user.isAdmin !== staffPortal) {
+      window.location.replace(destination)
+      return
+    }
+    if (google && !user.isAdmin) await sendGoogleWelcome().catch(() => {})
+  }
+  showPortalSuccessOnNextPage(message)
+  window.location.replace(destination)
+}
+
 function accountDestination(next: unknown) {
   if (
     typeof next !== 'string' ||
@@ -91,6 +112,7 @@ export const Route = createFileRoute('/account')({
     denied?: boolean
     google?: boolean
     ref?: string
+    session?: 'blocked' | 'expired'
   } => ({
     next:
       typeof search.next === 'string'
@@ -100,6 +122,7 @@ export const Route = createFileRoute('/account')({
     denied: search.denied === true ? true : undefined,
     google: search.google === true ? true : undefined,
     ref: z.uuid().safeParse(search.ref).data,
+    session: search.session === 'blocked' || search.session === 'expired' ? search.session : undefined,
   }),
   head: () => ({
     meta: [
@@ -118,6 +141,7 @@ function Account() {
     denied,
     google: googleCallback,
     ref,
+    session,
   } = Route.useSearch()
   const staff = /^\/admin(?:\?|$)/.test(next)
   const [mode, setMode] = useState<Mode>(
@@ -137,14 +161,21 @@ function Account() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
+  const [showSessionNotice, setShowSessionNotice] = useState(true)
+  const sessionNotice = session && showSessionNotice ? sessionProblemText(session) : ''
+
+  useEffect(() => {
+    const message = problem || sessionNotice || (denied ? staff ? customerAccountOnly : staffAccountOnly : '')
+    if (message) toast.error(message, { id: 'account-status' })
+  }, [denied, problem, sessionNotice, staff])
 
   useEffect(() => {
     function openAccountLink() {
       if (useSupabase) {
         void readSupabaseAccountLink()
-          .then((result) => {
+          .then(async (result) => {
             if (result?.mode === 'signed-in') {
-              window.location.replace(next)
+              await openSignedInPortal(next, 'You’re signed in.', googleCallback)
               return
             }
             if (result?.mode === 'reset') {
@@ -154,10 +185,10 @@ function Account() {
             setEmailLink(result?.mode === 'verify-email' ? result.type : null)
             setReady(true)
           })
-          .catch(() => {
+          .catch((error: unknown) => {
             setEmailLink(null)
             setProblem(
-              googleCallback
+              error instanceof Error && [accountBlocked, sessionExpired].includes(error.message) ? error.message : googleCallback
                 ? 'Google sign-in didn’t finish. Try again or sign in with email.'
                 : 'This account link is expired or was opened in a different browser. Use Forgot password? to send a new link, then open the latest email in this browser.',
             )
@@ -189,7 +220,7 @@ function Account() {
       }
       void handleAuthCallback()
         .then((result) => {
-          if (result?.user) window.location.replace(next)
+          if (result?.user) void openSignedInPortal(next, 'You’re signed in.')
           else setReady(true)
         })
         .catch(() => {
@@ -234,6 +265,7 @@ function Account() {
     event.preventDefault()
     if (pending) return
     setPending('email')
+    setShowSessionNotice(false)
     setProblem('')
     setNotice('')
     try {
@@ -245,16 +277,19 @@ function Account() {
         setMode('login')
         setPassword('')
         setNotice('Check your email for a confirmation link, then sign in.')
+        toast.success('Check your email for a confirmation link.', { id: 'account-success' })
       } else if (mode === 'forgot') {
         await requestPasswordRecovery(email.trim())
         setNotice(
           'If the email has an account, we’ll send a password reset link. Open the latest email to reset your password.',
         )
+        toast.success('Password reset requested. Check your email.', { id: 'account-success' })
       } else if (mode === 'resend') {
         await resendSignupConfirmation(email.trim())
         setNotice(
           'If your account is awaiting confirmation, a new link is on its way. Open the latest email to confirm your address.',
         )
+        toast.success('Confirmation requested. Check your email.', { id: 'account-success' })
       } else {
         if (mode === 'reset') {
           const restoredStaff = await recoverPassword(
@@ -262,12 +297,12 @@ function Account() {
             password,
             recovery?.userId,
           )
-          window.location.replace(restoredStaff ? '/admin' : next)
+          await openSignedInPortal(restoredStaff ? '/admin' : next, 'Your password was changed.')
           return
         }
         if (mode === 'invite') await acceptInvite(token, password)
         else await login(email.trim(), password)
-        window.location.assign(next)
+        await openSignedInPortal(next, 'You’re signed in.')
       }
     } catch (error) {
       setProblem(accountError(mode, error))
@@ -299,7 +334,7 @@ function Account() {
     try {
       const result = await readSupabaseAccountLink({ confirmEmailLink: true })
       if (result?.mode === 'signed-in') {
-        window.location.replace(next)
+        await openSignedInPortal(next, 'Email confirmed. You’re signed in.')
         return
       }
       if (result?.mode === 'reset') {
@@ -312,13 +347,14 @@ function Account() {
             ? 'This address is confirmed. Open the confirmation email at your other address to finish the change.'
             : 'Your email address has been updated. Use the new address to sign in.',
         )
+        toast.success('Email address confirmed.', { id: 'account-success' })
       } else {
         throw new Error('Invalid account link.')
       }
-    } catch {
+    } catch (error) {
       setMode('login')
       setProblem(
-        emailLink === 'recovery'
+        error instanceof Error && [accountBlocked, sessionExpired].includes(error.message) ? error.message : emailLink === 'recovery'
           ? 'This password reset link has expired or been used. Select Forgot password? for a new link.'
           : 'This email link has expired or been used. Open the latest email or request a new link.',
       )
@@ -343,6 +379,9 @@ function Account() {
     <PageShell>
       <main className="mx-auto max-w-md px-4 py-14 sm:px-6">
         <h1 className="text-4xl font-semibold">{title}</h1>
+        {sessionNotice && (
+          <p className="mt-4 rounded-lg border border-destructive/30 bg-card p-4 text-sm font-medium text-destructive" role="alert">{sessionNotice}</p>
+        )}
         {denied ? (
           <div className="mt-4 space-y-3 rounded-lg border border-destructive/30 bg-card p-4" role="alert">
             <p className="text-sm font-medium text-destructive">
