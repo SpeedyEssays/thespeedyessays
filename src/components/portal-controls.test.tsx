@@ -577,9 +577,9 @@ it("counts down from the saved deadline and marks an active order overdue at exp
     deliveredAt: null,
   };
   const { rerender } = render(<OrderDeadline order={order} now={null} />);
-  const date = screen.getByText("07:00 12/10/2026");
+  const date = screen.getByText("07:00 10/DEC/2026");
   expect(date).toHaveAttribute("datetime", order.dueAt);
-  expect(date.closest("[title]")).toHaveAttribute("title", "07:00 12/10/2026");
+  expect(date.closest("[title]")).toHaveAttribute("title", "07:00 10/DEC/2026");
   rerender(<OrderDeadline order={order} now={deadline - 12 * 86_400_000} />);
   expect(screen.getByText("Due in 12 days")).toHaveClass("text-success");
   rerender(<OrderDeadline order={order} now={deadline + 25 * 3_600_000} />);

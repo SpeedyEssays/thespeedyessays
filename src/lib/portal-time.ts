@@ -1,4 +1,18 @@
 const DAY_MS = 86_400_000;
+const MONTH_LABELS = [
+  "JAN",
+  "FEB",
+  "MAR",
+  "APR",
+  "MAY",
+  "JUN",
+  "JUL",
+  "AUG",
+  "SEP",
+  "OCT",
+  "NOV",
+  "DEC",
+];
 const portalTime = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York",
   year: "numeric",
@@ -21,7 +35,8 @@ export function formatPortalTimestamp(at: string) {
   const parts = timeParts(at);
   if (!parts) return null;
   const { year, month, day, hour, minute } = parts;
-  return `${hour}:${minute} ${month}/${day}/${year}`;
+  const monthLabel = MONTH_LABELS[Number(month) - 1];
+  return `${hour}:${minute} ${day}/${monthLabel}/${year}`;
 }
 
 export function formatPortalDeadlineInput(at: string | number | null) {

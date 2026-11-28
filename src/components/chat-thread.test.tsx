@@ -153,9 +153,9 @@ it.each(["client", "support"])(
       const questionTime = question.closest("li")?.querySelector("time");
       const replyTime = reply.closest("li")?.querySelector("time");
       expect(questionTime).toHaveAttribute("datetime", rows[0].at);
-      expect(questionTime?.textContent).toBe("12:21 11/28/2026");
+      expect(questionTime?.textContent).toBe("12:21 28/NOV/2026");
       expect(replyTime).toHaveAttribute("datetime", rows[1].at);
-      expect(replyTime?.textContent).toBe("13 hours ago · 23:21 11/28/2026");
+      expect(replyTime?.textContent).toBe("13 hours ago · 23:21 28/NOV/2026");
       expect(screen.getByText("Marvin Support:")).toBeInTheDocument();
       expect(reply.closest("li")).toHaveTextContent(
         "Dear Customer,Staff reply",
