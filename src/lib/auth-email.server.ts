@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { customerGreeting } from "./customer-greeting";
+import { customerWelcomeMessage } from "./customer-welcome.server";
 import { escapeEmailHtml as escapeHtml } from "./email-html.server";
 import {
   emailSiteOrigin,
@@ -8,11 +9,6 @@ import {
 } from "./gmail-sender.server";
 
 const linkTemplates = {
-  signup: [
-    "Confirm your SpeedyEssays account",
-    "Confirm your email address to finish creating your account.",
-    "Confirm email address",
-  ],
   invite: [
     "Your SpeedyEssays invitation",
     "Accept your invitation and set your password.",
@@ -53,6 +49,10 @@ const eventSchema = z.object({
   user: z.object({
     email: address,
     new_email: z.string().optional(),
+    user_metadata: z
+      .object({ full_name: z.string().optional() })
+      .optional()
+      .catch(undefined),
   }),
   email_data: z.object({
     email_action_type: z.string(),
@@ -101,6 +101,14 @@ ${button}
   return { id: `auth:${id}`, to, subject, text, html };
 }
 
+function accountEmailLink(type: string, token: string, origin: string) {
+  if (!/^(?:pkce_)?[a-f0-9]{32,128}$/i.test(token))
+    throw new Error("Invalid email token.");
+  const link = new URL("/account", origin);
+  link.hash = new URLSearchParams({ token_hash: token, type }).toString();
+  return link.href;
+}
+
 function linkMessage(
   type: keyof typeof linkTemplates,
   id: string,
@@ -108,13 +116,9 @@ function linkMessage(
   token: string,
   origin: string,
 ) {
-  if (!/^(?:pkce_)?[a-f0-9]{32,128}$/i.test(token))
-    throw new Error("Invalid email token.");
-  const link = new URL("/account", origin);
-  link.hash = new URLSearchParams({ token_hash: token, type }).toString();
   const [subject, instruction, label] = linkTemplates[type];
   return accountMessage(id, to, subject, instruction, {
-    href: link.href,
+    href: accountEmailLink(type, token, origin),
     label,
   });
 }
@@ -122,6 +126,23 @@ function linkMessage(
 function createMessages(body: string, id: string, origin: string) {
   const { user, email_data: data } = eventSchema.parse(JSON.parse(body));
   const type = data.email_action_type;
+  if (type === "signup") {
+    return [
+      customerWelcomeMessage(
+        {
+          id: `auth:${id}`,
+          to: user.email,
+          name: user.user_metadata?.full_name,
+          confirmationLink: accountEmailLink(
+            type,
+            data.token_hash ?? "",
+            origin,
+          ),
+        },
+        origin,
+      ),
+    ];
+  }
   if (type === "email_change") {
     const nextAddress = address.parse(user.new_email);
     const messages = [

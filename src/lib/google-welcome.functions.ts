@@ -4,7 +4,7 @@ import { getDb } from "../../db";
 import { googleWelcomeEmails } from "../../db/schema";
 import { queueAccountEmails } from "./auth-email-delivery.server";
 import { emailSiteOrigin, gmailSenderConfig } from "./gmail-sender.server";
-import { googleWelcomeMessage } from "./google-welcome.server";
+import { customerWelcomeMessage } from "./customer-welcome.server";
 import { requireCustomer } from "./identity.functions";
 
 export const sendGoogleWelcome = createServerFn({ method: "POST" })
@@ -30,7 +30,10 @@ export const sendGoogleWelcome = createServerFn({ method: "POST" })
           and (banned_until is null or banned_until <= now())`);
       if (!rows.length) return;
       await queueAccountEmails(`google-welcome-${user.id}`, [
-        googleWelcomeMessage(user, origin),
+        customerWelcomeMessage(
+          { id: `welcome:google:${user.id}`, to: user.email, name: user.name },
+          origin,
+        ),
       ]);
       await tx.insert(googleWelcomeEmails).values({ userId: user.id });
     });

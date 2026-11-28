@@ -2,6 +2,7 @@
 import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { receiveAuthEmail } from "./auth-email.server";
+import { customerWelcomeMessage } from "./customer-welcome.server";
 import type { GmailMessage } from "./gmail-sender.server";
 
 const signingKey = Buffer.alloc(32, 9);
@@ -23,11 +24,15 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllEnvs());
 
-function eventRequest(action: string, signed = true) {
+function eventRequest(action: string, signed = true, userMetadata?: unknown) {
   const id = "msg_test";
   const timestamp = Math.floor(Date.now() / 1000);
   const body = JSON.stringify({
-    user: { email: "old@example.test", new_email: "new@example.test" },
+    user: {
+      email: "old@example.test",
+      new_email: "new@example.test",
+      user_metadata: userMetadata,
+    },
     email_data: {
       email_action_type: action,
       token_hash: firstHash,
@@ -59,8 +64,51 @@ it("rejects a request with an invalid Supabase signature", async () => {
   expect(enqueue).not.toHaveBeenCalled();
 });
 
+it("uses the Google welcome design for signup while keeping email confirmation", async () => {
+  const enqueue =
+    vi.fn<(id: string, messages: GmailMessage[]) => Promise<void>>();
+  const response = await receiveAuthEmail(
+    eventRequest("signup", true, { full_name: "  Alex& Taylor " }),
+    enqueue,
+  );
+  expect(response.status).toBe(200);
+  const [id, [mail]] = enqueue.mock.calls[0];
+  expect(id).toBe("msg_test");
+  expect(mail).toMatchObject({
+    id: "auth:msg_test",
+    to: "old@example.test",
+    subject: "Welcome to SpeedyEssays — confirm your email",
+  });
+  const googleMail = customerWelcomeMessage(
+    { id: "welcome:google:test", to: mail.to, name: "Alex Taylor" },
+    "https://orders.example.test",
+  );
+  for (const copy of [
+    ">Welcome to SpeedyEssays</h1>",
+    "Find everything for your order in one place",
+    "The SpeedyEssays team",
+  ]) {
+    expect(mail.html).toContain(copy);
+    expect(googleMail.html).toContain(copy);
+  }
+  const link = `https://orders.example.test/account#token_hash=${firstHash}&type=signup`;
+  const escapedLink = link.replace("&", "&amp;");
+  expect(mail.html).toContain(">Hi Alex&amp;,</p>");
+  expect(mail.html).toContain(
+    `href="${escapedLink}" style="display:inline-block`,
+  );
+  expect(mail.html).toContain(">Confirm email address</a>");
+  expect(mail.html).toContain(
+    `href="${escapedLink}" style="color:#192a50">${escapedLink}</a>`,
+  );
+  expect(mail.text).toContain(`Confirm email address: ${link}`);
+  expect(`${mail.html}${mail.text}`).not.toContain("untrusted.example.test");
+  expect(googleMail.text).toContain(
+    "Open your Customer Portal: https://orders.example.test/dashboard",
+  );
+});
+
 it.each([
-  ["signup", "Confirm email address"],
   ["invite", "Accept invitation"],
   ["recovery", "Reset password"],
   ["magiclink", "Sign in to SpeedyEssays"],
