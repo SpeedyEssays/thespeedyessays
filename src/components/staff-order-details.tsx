@@ -7,6 +7,7 @@ import { OrderLanguageField, OrderSoftwareField } from '@/components/order-requi
 import { selectedSoftware, softwareSelectionError, type OrderLanguage, type SoftwareSelection } from '@/lib/order-requirements'
 import { updateStaffOrderDetails } from '@/lib/orders.functions'
 import { canChangeUnpaidQuote, type AdminOrderView } from '@/lib/orders'
+import { formatPortalDeadlineInput, parsePortalDeadlineInput } from '@/lib/portal-time'
 import { softwareWorkFee } from '@/lib/pricing'
 
 export function StaffOrderDetails({
@@ -22,6 +23,7 @@ export function StaffOrderDetails({
   const [software, setSoftware] = useState<SoftwareSelection>(order.software ?? 'none')
   const [softwareDetails, setSoftwareDetails] = useState(order.softwareDetails ?? '')
   const editSoftware = canChangeUnpaidQuote(order)
+  const savedDeadline = formatPortalDeadlineInput(order.agreedDueAt)
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -33,6 +35,13 @@ export function StaffOrderDetails({
     }
     const form = new FormData(event.currentTarget)
     const deadline = String(form.get('deadline') ?? '')
+    const agreedDueAt = deadline === savedDeadline
+      ? order.agreedDueAt
+      : parsePortalDeadlineInput(deadline)
+    if (deadline && !agreedDueAt) {
+      setProblem('Choose a valid date and time for the agreed deadline.')
+      return
+    }
     setBusy(true)
     setProblem('')
     try {
@@ -47,7 +56,7 @@ export function StaffOrderDetails({
           language: language || null,
           ...(editSoftware ? { software: selectedSoftware(software), softwareDetails } : {}),
           instructions: String(form.get('instructions') ?? ''),
-          agreedDueAt: deadline ? new Date(`${deadline}Z`).toISOString() : null,
+          agreedDueAt,
         },
       })
       await onSaved()
@@ -114,12 +123,12 @@ export function StaffOrderDetails({
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="staff-deadline">Agreed deadline (UTC)</Label>
+            <Label htmlFor="staff-deadline">Agreed deadline (Eastern time)</Label>
             <Input
               id="staff-deadline"
               name="deadline"
               type="datetime-local"
-              defaultValue={order.agreedDueAt?.slice(0, 16)}
+              defaultValue={savedDeadline}
             />
           </div>
         </div>

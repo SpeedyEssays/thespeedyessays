@@ -11,6 +11,19 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+.toaster[data-sonner-toaster] [data-sonner-toast] [data-close-button] {
+  inset: 5px 5px auto auto;
+  transform: none;
+  border-color: transparent;
+  color: inherit;
+  background: transparent;
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast]:hover [data-close-button]:hover {
+  border-color: transparent;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
 code {
   font-family:
     source-code-pro, Menlo, Monaco, Consolas, 'Courier New', monospace;

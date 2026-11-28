@@ -1,4 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -16,6 +22,7 @@ import { OrderPayment } from "./order-payment";
 import { OrderTip } from "./order-tip";
 import { StaffCampaigns } from "./staff-campaigns";
 import { StaffNotifications } from "./staff-notifications";
+import { StaffOrderDetails } from "./staff-order-details";
 import { StaffOrderPrice } from "./staff-order-price";
 import { StaffOrderStatus } from "./staff-order-status";
 import { StaffPaymentReminder } from "./staff-payment-reminder";
@@ -23,6 +30,7 @@ import { StaffPaymentReminder } from "./staff-payment-reminder";
 const stubs = vi.hoisted(() => ({
   saveOrderFeedback: vi.fn(),
   updateOrderStatus: vi.fn(),
+  updateStaffOrderDetails: vi.fn(),
   listStaffCustomers: vi.fn(),
   getStaffCustomer: vi.fn(),
   getOfferCampaignProgress: vi.fn(),
@@ -80,6 +88,7 @@ vi.mock("@/lib/feedback.functions", () => ({
 }));
 vi.mock("@/lib/orders.functions", () => ({
   updateOrderStatus: stubs.updateOrderStatus,
+  updateStaffOrderDetails: stubs.updateStaffOrderDetails,
   approveOrder: stubs.approveOrder,
   requestRevision: stubs.requestRevision,
   offerOrderPrice: stubs.offerOrderPrice,
@@ -567,14 +576,56 @@ it("counts down from the saved deadline and marks an active order overdue at exp
     dueAt: new Date(deadline).toISOString(),
     deliveredAt: null,
   };
-  const { rerender } = render(
-    <OrderDeadline order={order} now={deadline - 12 * 86_400_000} />,
-  );
+  const { rerender } = render(<OrderDeadline order={order} now={null} />);
+  const date = screen.getByText("07:00 12/10/2026");
+  expect(date).toHaveAttribute("datetime", order.dueAt);
+  expect(date.closest("[title]")).toHaveAttribute("title", "07:00 12/10/2026");
+  rerender(<OrderDeadline order={order} now={deadline - 12 * 86_400_000} />);
   expect(screen.getByText("Due in 12 days")).toHaveClass("text-success");
   rerender(<OrderDeadline order={order} now={deadline + 25 * 3_600_000} />);
   expect(screen.getByText("Overdue by 1 day 1 hour")).toHaveClass(
     "text-destructive",
   );
+});
+
+it("keeps saved staff deadlines exact and converts new ones from Eastern time", async () => {
+  const agreedDueAt = "2026-11-01T06:30:45.000Z";
+  const order = {
+    ...deliveredOrder(),
+    agreedDueAt,
+    detailsRevision: 2,
+    subject: "Literature",
+    style: "APA 7",
+    sources: 2,
+    paidAt: "2026-11-01T04:00:00.000Z",
+  } as AdminOrderView;
+  const onSaved = vi.fn().mockResolvedValue(undefined);
+  stubs.updateStaffOrderDetails.mockResolvedValue({ ok: true });
+  render(<StaffOrderDetails order={order} onSaved={onSaved} />);
+  fireEvent.click(screen.getByText("Edit order details"));
+  const deadline = screen.getByLabelText("Agreed deadline (Eastern time)");
+  expect(deadline).toHaveValue("2026-11-01T01:30");
+  const save = screen.getByRole("button", { name: /save/i });
+  const form = save.closest("form")!;
+  fireEvent.submit(form);
+  await waitFor(() => expect(save).not.toBeDisabled());
+  expect(stubs.updateStaffOrderDetails).toHaveBeenLastCalledWith({
+    data: expect.objectContaining({ agreedDueAt }),
+  });
+
+  fireEvent.change(deadline, { target: { value: "2026-11-29T12:21" } });
+  fireEvent.submit(form);
+  await waitFor(() => expect(save).not.toBeDisabled());
+  expect(stubs.updateStaffOrderDetails).toHaveBeenLastCalledWith({
+    data: expect.objectContaining({ agreedDueAt: "2026-11-29T17:21:00.000Z" }),
+  });
+
+  fireEvent.change(deadline, { target: { value: "2026-03-08T02:30" } });
+  fireEvent.submit(form);
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Choose a valid date and time",
+  );
+  expect(stubs.updateStaffOrderDetails).toHaveBeenCalledTimes(2);
 });
 
 it("lets an eligible customer set a one-hour deadline for an overdue revision", async () => {

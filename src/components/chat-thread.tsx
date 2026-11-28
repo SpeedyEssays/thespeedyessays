@@ -5,7 +5,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { customerGreeting, supportSenderLabel, withoutCustomerGreeting } from '@/lib/customer-greeting'
 import type { ChatAttachment, ChatAttachmentDraft } from '@/lib/chat-message'
 import { checkOrderFile, formatBytes, orderFileAccept } from '@/lib/orders'
-import { LocalTime } from './local-time'
+import { MessageTime } from './local-time'
 import { RemoveFromPortal } from './remove-from-portal'
 import { StaffAvatar } from './staff-avatar'
 
@@ -196,7 +196,7 @@ export function ChatThread({
                     {fromSupport && <StaffAvatar avatarId={message.supportAvatarId} name={message.supportName} />}
                     <p className="break-words text-xs font-semibold">{label}</p>
                   </div>
-                  <LocalTime at={message.at} className="text-xs text-muted-foreground" />
+                  <MessageTime at={message.at} />
                 </div>
                 {fromSupport && <p className="mb-2 text-sm">{customerGreeting}</p>}
                 <p className="wrap-anywhere whitespace-pre-wrap text-sm leading-relaxed">

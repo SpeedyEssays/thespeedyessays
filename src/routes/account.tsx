@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { z } from 'zod'
 import { toast } from 'sonner'
@@ -27,6 +27,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
 type Mode = 'login' | 'signup' | 'forgot' | 'resend' | 'reset' | 'invite'
+type AccountProblem = [tone: 'error' | 'warning', message: string]
 
 const emailLinkActions: Record<AccountEmailLinkType, string> = {
   email: 'Confirm email address',
@@ -37,18 +38,25 @@ const emailLinkActions: Record<AccountEmailLinkType, string> = {
   recovery: 'Continue to reset password',
 }
 
-function accountError(mode: Mode, error: unknown) {
-  if (error instanceof Error && [accountBlocked, sessionExpired].includes(error.message)) return error.message
+function accountSessionProblem(error: unknown): AccountProblem | undefined {
+  if (!(error instanceof Error)) return
+  if (error.message === accountBlocked) return ['error', accountBlocked]
+  if (error.message === sessionExpired) return ['warning', sessionExpired]
+}
+
+function accountError(mode: Mode, error: unknown): AccountProblem {
+  const session = accountSessionProblem(error)
+  if (session) return session
   const details = error as { code?: string; status?: number } | null | undefined
   const code = details?.code
   const status = details?.status
-  if (code === 'user_banned') return accountBlocked
+  if (code === 'user_banned') return ['error', accountBlocked]
   if (
     status === 429 ||
     code === 'over_email_send_rate_limit' ||
     code === 'over_request_rate_limit'
   ) {
-    return 'Too many requests. Wait a few minutes before trying again.'
+    return ['warning', 'Too many requests. Wait a few minutes before trying again.']
   }
   if (
     (mode === 'signup' || mode === 'forgot' || mode === 'resend') &&
@@ -57,26 +65,26 @@ function accountError(mode: Mode, error: unknown) {
       code === 'request_timeout' ||
       code === 'email_address_not_authorized')
   ) {
-    return 'Account emails are temporarily unavailable. Please try again later.'
+    return ['error', 'Account emails are temporarily unavailable. Please try again later.']
   }
   if ((mode === 'signup' || mode === 'reset') && code === 'weak_password') {
-    return 'Choose a stronger password of at least 8 characters.'
+    return ['warning', 'Choose a stronger password of at least 8 characters.']
   }
   if (mode === 'reset') {
     if (code === 'same_password')
-      return 'Choose a password different from your current one.'
+      return ['warning', 'Choose a password different from your current one.']
     if (code === 'recovery_session_changed' || code === 'session_not_found') {
-      return 'This reset session has ended. Request a new link from the sign-in page.'
+      return ['warning', 'This reset session has ended. Request a new link from the sign-in page.']
     }
   }
   if (mode === 'login') {
     if (code === 'email_not_confirmed')
-      return 'Confirm your email address before signing in.'
+      return ['warning', 'Confirm your email address before signing in.']
     if (code === 'invalid_credentials')
-      return 'The email or password is incorrect. Use Forgot password? if you need a new password.'
-    return 'Sign-in failed. Check your email and password and try again.'
+      return ['error', 'The email or password is incorrect. Use Forgot password? if you need a new password.']
+    return ['error', 'Sign-in failed. Check your email and password and try again.']
   }
-  return 'We couldn’t complete this request. Check your details or request a new link.'
+  return ['error', 'We couldn’t complete this request. Check your details or request a new link.']
 }
 
 async function openSignedInPortal(destination: string, message: string, google = false) {
@@ -164,10 +172,19 @@ function Account() {
   const [showSessionNotice, setShowSessionNotice] = useState(true)
   const sessionNotice = session && showSessionNotice ? sessionProblemText(session) : ''
 
+  const reportProblem = useCallback((...problem: AccountProblem) => {
+    const [tone, message] = problem
+    setProblem(message)
+    toast[tone](message)
+  }, [])
+
   useEffect(() => {
-    const message = problem || sessionNotice || (denied ? staff ? customerAccountOnly : staffAccountOnly : '')
-    if (message) toast.error(message, { id: 'account-status' })
-  }, [denied, problem, sessionNotice, staff])
+    if (session) {
+      toast[session === 'blocked' ? 'error' : 'warning'](sessionProblemText(session), { id: 'portal-session' })
+    } else if (denied) {
+      toast.error(staff ? customerAccountOnly : staffAccountOnly, { id: 'portal-role' })
+    }
+  }, [denied, session, staff])
 
   useEffect(() => {
     function openAccountLink() {
@@ -187,11 +204,10 @@ function Account() {
           })
           .catch((error: unknown) => {
             setEmailLink(null)
-            setProblem(
-              error instanceof Error && [accountBlocked, sessionExpired].includes(error.message) ? error.message : googleCallback
-                ? 'Google sign-in didn’t finish. Try again or sign in with email.'
-                : 'This account link is expired or was opened in a different browser. Use Forgot password? to send a new link, then open the latest email in this browser.',
-            )
+            const issue: AccountProblem = googleCallback
+              ? ['error', 'Google sign-in didn’t finish. Try again or sign in with email.']
+              : ['warning', 'This account link is expired or was opened in a different browser. Use Forgot password? to send a new link, then open the latest email in this browser.']
+            reportProblem(...(accountSessionProblem(error) ?? issue))
             setReady(true)
           })
         return
@@ -224,7 +240,8 @@ function Account() {
           else setReady(true)
         })
         .catch(() => {
-          setProblem(
+          reportProblem(
+            'warning',
             'This account link could not be verified. Check whether it has expired and try signing in.',
           )
           setReady(true)
@@ -243,7 +260,7 @@ function Account() {
       clearTimeout(timer)
       if (useSupabase) window.removeEventListener('hashchange', checkEmailFragment)
     }
-  }, [googleCallback, next])
+  }, [googleCallback, next, reportProblem])
 
   useEffect(() => {
     if (!useSupabase || staff) return
@@ -277,19 +294,19 @@ function Account() {
         setMode('login')
         setPassword('')
         setNotice('Check your email for a confirmation link, then sign in.')
-        toast.success('Check your email for a confirmation link.', { id: 'account-success' })
+        toast.success('Check your email for a confirmation link.')
       } else if (mode === 'forgot') {
         await requestPasswordRecovery(email.trim())
         setNotice(
           'If the email has an account, we’ll send a password reset link. Open the latest email to reset your password.',
         )
-        toast.success('Password reset requested. Check your email.', { id: 'account-success' })
+        toast.success('Password reset requested. Check your email.')
       } else if (mode === 'resend') {
         await resendSignupConfirmation(email.trim())
         setNotice(
           'If your account is awaiting confirmation, a new link is on its way. Open the latest email to confirm your address.',
         )
-        toast.success('Confirmation requested. Check your email.', { id: 'account-success' })
+        toast.success('Confirmation requested. Check your email.')
       } else {
         if (mode === 'reset') {
           const restoredStaff = await recoverPassword(
@@ -305,7 +322,7 @@ function Account() {
         await openSignedInPortal(next, 'You’re signed in.')
       }
     } catch (error) {
-      setProblem(accountError(mode, error))
+      reportProblem(...accountError(mode, error))
     } finally {
       setPending(null)
     }
@@ -319,9 +336,7 @@ function Account() {
     try {
       await signInWithGoogle(next)
     } catch {
-      setProblem(
-        'Google sign-in couldn’t start. Try again or sign in with email.',
-      )
+      reportProblem('error', 'Google sign-in couldn’t start. Try again or sign in with email.')
       setPending(null)
     }
   }
@@ -347,17 +362,16 @@ function Account() {
             ? 'This address is confirmed. Open the confirmation email at your other address to finish the change.'
             : 'Your email address has been updated. Use the new address to sign in.',
         )
-        toast.success('Email address confirmed.', { id: 'account-success' })
+        toast.success('Email address confirmed.')
       } else {
         throw new Error('Invalid account link.')
       }
     } catch (error) {
       setMode('login')
-      setProblem(
-        error instanceof Error && [accountBlocked, sessionExpired].includes(error.message) ? error.message : emailLink === 'recovery'
-          ? 'This password reset link has expired or been used. Select Forgot password? for a new link.'
-          : 'This email link has expired or been used. Open the latest email or request a new link.',
-      )
+      const message = emailLink === 'recovery'
+        ? 'This password reset link has expired or been used. Select Forgot password? for a new link.'
+        : 'This email link has expired or been used. Open the latest email or request a new link.'
+      reportProblem(...(accountSessionProblem(error) ?? ['warning', message]))
     } finally {
       setEmailLink(null)
       setPending(null)

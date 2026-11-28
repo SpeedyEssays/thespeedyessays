@@ -209,7 +209,9 @@ function OrderPage() {
       if (belowMinimum) e.discount = minimumDiscountMessage
     }
     setErrors(e)
-    return Object.keys(e).length === 0
+    const firstError = Object.values(e)[0]
+    if (firstError) toast.warning(firstError)
+    return !firstError
   }
 
   function addFiles(files: File[]) {
@@ -270,12 +272,17 @@ function OrderPage() {
       }
       setPlaced({ code, failedFiles, checkoutFailed })
       if (!continueToPayment || failedFiles.length || checkoutFailed)
-        toast.success(`Order ${code} saved.`, { id: `order-saved-${code}` })
+        toast.success(`Order ${code} saved.`)
+      if (failedFiles.length)
+        toast.warning('Some attachments couldn’t be uploaded. Add them from your saved order.')
+      if (checkoutFailed)
+        toast.warning('Checkout couldn’t open. Try again from your saved order.')
     } catch (error) {
       if (handlePortalSessionError(error)) return
       const message = error instanceof Error ? error.message : ''
-      toast.error([inactiveDiscountMessage, minimumDiscountMessage].includes(message)
-        ? message : 'Your order couldn’t be saved. Check your details or try again.')
+      if ([inactiveDiscountMessage, minimumDiscountMessage].includes(message))
+        toast.warning(message)
+      else toast.error('Your order couldn’t be saved. Check your details or try again.')
     } finally {
       setBusy(false)
     }

@@ -2,6 +2,7 @@ import { Clock } from "lucide-react";
 import { LocalTime } from "@/components/local-time";
 import { formatDeadlineDistance, hasOpenDeadline } from "@/lib/order-deadline";
 import type { OrderView } from "@/lib/orders";
+import { formatPortalTimestamp } from "@/lib/portal-time";
 import { cn } from "@/lib/utils";
 
 export function OrderDeadline({
@@ -39,9 +40,11 @@ export function OrderDeadline({
         : `Overdue by ${formatDeadlineDistance(-remaining)}`;
     tone = remaining > 0 ? "text-success" : "text-destructive";
   }
-  const utcDate = `${order.dueAt.slice(0, 16).replace("T", " ")} UTC`;
   return (
-    <span className="block" title={utcDate}>
+    <span
+      className="block"
+      title={formatPortalTimestamp(order.dueAt) ?? undefined}
+    >
       <span
         className={cn("inline-flex items-center gap-1.5 font-semibold", tone)}
       >
@@ -50,11 +53,7 @@ export function OrderDeadline({
       </span>
       {(showDate || label === "Deadline") && (
         <span className="block text-xs text-muted-foreground">
-          {now === null ? (
-            <time dateTime={order.dueAt}>{utcDate}</time>
-          ) : (
-            <LocalTime at={order.dueAt} />
-          )}
+          <LocalTime at={order.dueAt} />
         </span>
       )}
     </span>

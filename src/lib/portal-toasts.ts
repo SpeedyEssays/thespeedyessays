@@ -17,7 +17,7 @@ export function showPendingPortalSuccess() {
     const message = sessionStorage.getItem(flashKey);
     if (!message) return;
     sessionStorage.removeItem(flashKey);
-    toast.success(message, { id: "portal-success" });
+    toast.success(message);
   } catch {
     /* Storage can be disabled. */
   }

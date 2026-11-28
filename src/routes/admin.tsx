@@ -49,7 +49,7 @@ import { recordStaffActivity } from '@/lib/staff-presence.functions'
 import { supportNameRequired } from '@/lib/support-name'
 import { useVisibleActivity } from '@/lib/use-customer-activity'
 import { useInboxData } from '@/lib/use-inbox-data'
-import { useOrderClock } from '@/lib/use-order-clock'
+import { useOrderClock } from '@/lib/use-portal-clock'
 import { cn } from '@/lib/utils'
 
 const searchSchema = z.object({

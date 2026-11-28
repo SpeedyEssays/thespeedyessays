@@ -25,7 +25,7 @@ import { walletReferencePattern } from '@/lib/wallet'
 import { canCheckout } from '@/lib/orders'
 import { useCustomerActivity } from '@/lib/use-customer-activity'
 import { useInboxData } from '@/lib/use-inbox-data'
-import { useOrderClock } from '@/lib/use-order-clock'
+import { useOrderClock } from '@/lib/use-portal-clock'
 
 export const Route = createFileRoute('/dashboard')({
   validateSearch: (

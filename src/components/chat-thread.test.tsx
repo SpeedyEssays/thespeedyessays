@@ -117,20 +117,23 @@ it("allows a customer chat refresh to clear the newest reply after staff removes
 it.each(["client", "support"])(
   "shows both message timestamps for the %s",
   async (ownSender) => {
+    const now = vi
+      .spyOn(Date, "now")
+      .mockReturnValue(Date.parse("2026-11-29T17:21:00Z"));
     const rows = [
       {
         id: 1,
         sender: "client",
         supportName: null,
         body: "Customer question",
-        at: "2026-11-21T14:05:00.000Z",
+        at: "2026-11-28T17:21:00.000Z",
       },
       {
         id: 2,
         sender: "support",
         supportName: "Marvin",
         body: "Dear Customer,\n\nStaff reply",
-        at: "2026-11-21T14:12:00.000Z",
+        at: "2026-11-29T04:21:00.000Z",
       },
     ];
     render(
@@ -142,20 +145,24 @@ it.each(["client", "support"])(
         emptyText="No messages"
       />,
     );
-    const question = await screen.findByText("Customer question");
-    const reply = screen.getByText("Staff reply");
-    expect(question.closest("li")).toHaveClass("bg-chat-customer");
-    expect(reply.closest("li")).toHaveClass("bg-chat-support");
-    expect(question.closest("li")?.querySelector("time")).toHaveAttribute(
-      "datetime",
-      rows[0].at,
-    );
-    expect(reply.closest("li")?.querySelector("time")).toHaveAttribute(
-      "datetime",
-      rows[1].at,
-    );
-    expect(screen.getByText("Marvin Support:")).toBeInTheDocument();
-    expect(reply.closest("li")).toHaveTextContent("Dear Customer,Staff reply");
+    try {
+      const question = await screen.findByText("Customer question");
+      const reply = screen.getByText("Staff reply");
+      expect(question.closest("li")).toHaveClass("bg-chat-customer");
+      expect(reply.closest("li")).toHaveClass("bg-chat-support");
+      const questionTime = question.closest("li")?.querySelector("time");
+      const replyTime = reply.closest("li")?.querySelector("time");
+      expect(questionTime).toHaveAttribute("datetime", rows[0].at);
+      expect(questionTime?.textContent).toBe("12:21 11/28/2026");
+      expect(replyTime).toHaveAttribute("datetime", rows[1].at);
+      expect(replyTime?.textContent).toBe("13 hours ago · 23:21 11/28/2026");
+      expect(screen.getByText("Marvin Support:")).toBeInTheDocument();
+      expect(reply.closest("li")).toHaveTextContent(
+        "Dear Customer,Staff reply",
+      );
+    } finally {
+      now.mockRestore();
+    }
   },
 );
 
