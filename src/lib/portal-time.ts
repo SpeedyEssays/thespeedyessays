@@ -1,4 +1,5 @@
 const DAY_MS = 86_400_000;
+const PORTAL_TIME_ZONE = "America/New_York";
 const MONTH_LABELS = [
   "JAN",
   "FEB",
@@ -14,7 +15,7 @@ const MONTH_LABELS = [
   "DEC",
 ];
 const portalTime = new Intl.DateTimeFormat("en-US", {
-  timeZone: "America/New_York",
+  timeZone: PORTAL_TIME_ZONE,
   year: "numeric",
   month: "2-digit",
   day: "2-digit",
@@ -22,6 +23,14 @@ const portalTime = new Intl.DateTimeFormat("en-US", {
   minute: "2-digit",
   hourCycle: "h23",
 });
+const portalYear = new Intl.DateTimeFormat("en-US", {
+  timeZone: PORTAL_TIME_ZONE,
+  year: "numeric",
+});
+
+export function getCurrentPortalYear() {
+  return portalYear.format(Date.now());
+}
 
 function timeParts(at: string | number) {
   const date = new Date(at);

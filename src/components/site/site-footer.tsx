@@ -1,9 +1,12 @@
-import { Link } from '@tanstack/react-router'
+import { Link, useLoaderData } from '@tanstack/react-router'
+import { usePortalYear } from '@/lib/use-portal-clock'
 
 import { Logo } from './site-header'
 import { PaymentBadges } from './trust-badges'
 
 export function SiteFooter() {
+  const { copyrightYear } = useLoaderData({ from: '__root__' })
+  const year = usePortalYear(copyrightYear)
   return (
     <footer className="mt-24 border-t bg-primary text-primary-foreground">
       <div className="mx-auto grid max-w-content gap-10 px-4 py-14 sm:px-6 md:grid-cols-4">
@@ -37,7 +40,7 @@ export function SiteFooter() {
       </div>
       <div className="border-t border-primary-foreground/10">
         <div className="mx-auto flex max-w-content flex-wrap justify-between gap-3 px-4 py-5 text-xs text-primary-foreground/70 sm:px-6">
-          <p>© {new Date().getFullYear()} SpeedyEssays. Papers are provided as model references for research and study purposes.</p>
+          <p>© {year} SpeedyEssays. Papers are provided as model references for research and study purposes.</p>
           <Link to="/admin" preload={false} className="font-medium underline hover:text-primary-foreground">Staff portal</Link>
         </div>
       </div>

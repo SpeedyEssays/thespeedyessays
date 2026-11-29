@@ -6,6 +6,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { NotFoundPage } from '@/components/error-pages'
 import { ChatWidget } from '@/components/chat-widget'
 
+import { getCurrentPortalYear } from '@/lib/portal-time'
 import { useSupabase } from '@/lib/supabase-config'
 
 import '../styles.css'
@@ -14,6 +15,7 @@ const siteName = 'SpeedyEssays — Expert Academic Writing Help'
 const siteDescription = 'Custom academic papers from vetted degree-holding writers. Instant pricing, free plagiarism reports, free revisions, and a money-back guarantee.'
 
 export const Route = createRootRoute({
+  loader: () => ({ copyrightYear: getCurrentPortalYear() }),
   head: () => ({
     meta: [
       {

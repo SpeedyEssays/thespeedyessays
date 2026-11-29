@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { formatMessageAge } from "./portal-time";
+import { formatMessageAge, getCurrentPortalYear } from "./portal-time";
 
 function subscribeClock(onChange: () => void, interval: number) {
   const timer = window.setInterval(() => {
@@ -14,12 +14,20 @@ function subscribeClock(onChange: () => void, interval: number) {
   };
 }
 
-function subscribeOrderClock(onChange: () => void) {
+function subscribePortalClock(onChange: () => void) {
   return subscribeClock(onChange, 5_000);
 }
 
 export function useOrderClock() {
-  return useSyncExternalStore(subscribeOrderClock, readClock, serverClock);
+  return useSyncExternalStore(subscribePortalClock, readClock, serverClock);
+}
+
+export function usePortalYear(renderedYear: string) {
+  return useSyncExternalStore(
+    subscribePortalClock,
+    getCurrentPortalYear,
+    () => renderedYear,
+  );
 }
 
 function readClock() {
