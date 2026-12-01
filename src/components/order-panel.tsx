@@ -8,6 +8,7 @@ import { UnreadBadge } from '@/components/chat-indicators'
 import { ChatThread } from '@/components/chat-thread'
 import { CustomerOrderRequests } from '@/components/customer-order-requests'
 import { DeadlineDurationField } from '@/components/deadline-duration-field'
+import { LocalTime } from '@/components/local-time'
 import { OrderDeadline } from '@/components/order-deadline'
 import { OrderFeedbackForm } from '@/components/order-feedback-form'
 import { AddFilePreview, OrderFileUpload } from '@/components/order-file-upload'
@@ -489,9 +490,12 @@ function OrderDetailTable({ details }: { details: ReadonlyArray<readonly [string
 
 function OrderFileList({ files, code, staff }: { files: OrderFileView[]; code: string; staff: boolean }) {
   const router = useRouter()
+  const newestFirst = [...files].sort(
+    (first, second) => Date.parse(second.createdAt) - Date.parse(first.createdAt) || second.id - first.id,
+  )
   return (
     <ul className="space-y-2">
-      {files.map((file) => {
+      {newestFirst.map((file) => {
         const protectedFile = fileRequiresApproval(file.kind)
         const href = `/api/files/${file.id}`
         const previewLink = file.hasPreview && (staff || file.access === 'preview')
@@ -506,6 +510,9 @@ function OrderFileList({ files, code, staff }: { files: OrderFileView[]; code: s
                   {file.access === 'pending' && ' · Waiting for delivery'}
                   {file.access === 'preview' && ' · Watermarked preview'}
                   {file.access === 'locked' && ' · Preview needed'}
+                </p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Uploaded <LocalTime at={file.createdAt} />
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">

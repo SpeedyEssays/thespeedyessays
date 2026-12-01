@@ -480,6 +480,60 @@ function deliveredOrder() {
   } as OrderView;
 }
 
+it.each([
+  { staff: false, deliveries: "Files from support", uploads: "Your uploads" },
+  {
+    staff: true,
+    deliveries: "Files for customer",
+    uploads: "Customer uploads",
+  },
+])(
+  "identifies revised files by upload time with the newest at the top under $deliveries",
+  async ({ staff, deliveries, uploads }) => {
+    const order = deliveredOrder();
+    const [final] = order.files;
+    const previousUpload = "2026-12-01T01:15:00.000Z";
+    const latestUpload = "2026-12-01T18:32:00.000Z";
+    order.files = [
+      { ...final, createdAt: previousUpload },
+      { ...final, id: 41, createdAt: latestUpload },
+      {
+        ...final,
+        id: 40,
+        kind: "brief",
+        name: "Customer brief.pdf",
+        createdAt: "2026-11-30T16:52:00.000Z",
+        access: "original",
+        hasPreview: false,
+      },
+    ];
+    render(<OrderPanel order={order} now={Date.now()} staff={staff} />);
+    if (!staff) {
+      await userEvent
+        .setup()
+        .click(screen.getByRole("tab", { name: "Files & approval" }));
+    }
+
+    const rows = within(
+      screen.getByRole("region", { name: deliveries }),
+    ).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    const [latest, previous] = rows;
+    expect(latest).toHaveTextContent("Uploaded 13:32 01/DEC/2026");
+    expect(previous).toHaveTextContent("Uploaded 20:15 30/NOV/2026");
+    expect(within(latest).getByText("13:32 01/DEC/2026")).toHaveAttribute(
+      "datetime",
+      latestUpload,
+    );
+    expect(
+      within(latest).getByRole("link", { name: "Open preview of Final.docx" }),
+    ).toHaveAttribute("href", "/api/files/41?preview=1");
+    expect(screen.getByRole("region", { name: uploads })).toHaveTextContent(
+      "Uploaded 11:52 30/NOV/2026",
+    );
+  },
+);
+
 it("keeps all orders reachable through the table, status filters and search", async () => {
   const user = userEvent.setup();
   const orders = Array.from({ length: 14 }, (_, index): OrderView => ({
