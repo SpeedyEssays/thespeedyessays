@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { getDb } from "../../db";
@@ -8,13 +8,24 @@ import { customerAccountSource, findCustomerAccount } from "./customers.server";
 import { requireAdmin, requireCustomer } from "./identity.functions";
 import { findAccessibleOrder } from "./order-records";
 import { canCheckout, orderCode, orderIdFromCode } from "./orders";
-import { notificationKinds } from "./portal-notifications";
+import {
+  notificationFilterKinds,
+  notificationFilters,
+  notificationKinds,
+} from "./portal-notifications";
 
 export const listMyNotifications = createServerFn({ method: "GET" })
   .middleware([requireCustomer])
-  .validator(z.object({ page: z.number().int().min(0).max(10000) }))
+  .validator(
+    z.object({
+      page: z.number().int().min(0).max(10000),
+      filter: z.enum(notificationFilters).default("all"),
+      unreadOnly: z.boolean().default(false),
+    }),
+  )
   .handler(async ({ data, context }) => {
-    const pageSize = 20;
+    const { page, filter, unreadOnly } = data;
+    const pageSize = 8;
     const rows = await getDb()
       .select({
         id: customerNotifications.id,
@@ -40,14 +51,28 @@ export const listMyNotifications = createServerFn({ method: "GET" })
           eq(orders.userId, customerNotifications.userId),
         ),
       )
-      .where(eq(customerNotifications.userId, context.user.id))
+      .where(
+        and(
+          eq(customerNotifications.userId, context.user.id),
+          filter === "all"
+            ? undefined
+            : inArray(
+                customerNotifications.kind,
+                notificationFilterKinds[filter],
+              ),
+          unreadOnly ? isNull(customerNotifications.readAt) : undefined,
+        ),
+      )
       .orderBy(
         desc(customerNotifications.createdAt),
         desc(customerNotifications.id),
       )
       .limit(pageSize + 1)
-      .offset(pageSize * data.page);
+      .offset(pageSize * page);
     return {
+      page,
+      filter,
+      unreadOnly,
       entries: rows.slice(0, pageSize).map(({ order, ...row }) => ({
         ...row,
         orderCode: order ? orderCode(order.id) : null,

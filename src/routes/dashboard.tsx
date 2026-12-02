@@ -8,7 +8,7 @@ import {
 import { ArrowLeft, Bell, MessageSquare, Package, Plus, Wallet } from 'lucide-react'
 import { PortalShell } from '@/components/portal-shell'
 import { UnreadBadge } from '@/components/chat-indicators'
-import { SupportChat } from '@/components/chat-widget'
+import { VisitorChat } from '@/components/chat-widget'
 import { CustomerNotifications } from '@/components/customer-notifications'
 import { CustomerOrderTable } from '@/components/customer-order-table'
 import { CustomerWallet } from '@/components/customer-wallet'
@@ -85,6 +85,9 @@ function Dashboard() {
   const [paymentNotice, setPaymentNotice] = useState('')
   const [verifying, setVerifying] = useState(false)
   const selected = order ? orders.find((item) => item.code === order) : undefined
+  const firstName = (displayName || user.name)?.trim().split(/\s+/, 1)[0]
+  const hour = now === null ? null : new Date(now).getHours()
+  const greeting = hour === null ? 'Welcome' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
 
   async function checkPayment() {
     if (!reference) return
@@ -128,7 +131,7 @@ function Dashboard() {
           <h1 className="text-3xl font-semibold sm:text-4xl">Customer portal</h1>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <p className="break-all text-sm text-muted-foreground">
-              {displayName || user.name || user.email}
+              {greeting}{firstName ? `, ${firstName}` : ''} <span aria-hidden="true">👋</span>
             </p>
             <UnreadBadge count={(counts?.website ?? 0) + (counts?.ordersTotal ?? 0) + (counts?.notifications ?? 0)} />
           </div>
@@ -184,7 +187,7 @@ function Dashboard() {
           aria-label="Live chat"
         >
           <h2 className="mb-3 text-2xl font-semibold">Live chat</h2>
-          <SupportChat canAttach onRead={refreshUnread} />
+          <VisitorChat identity={user.id} canAttach onRead={refreshUnread} />
         </section>
       ) : (
         <>

@@ -9,7 +9,7 @@ import { MessageTime } from './local-time'
 import { RemoveFromPortal } from './remove-from-portal'
 import { StaffAvatar } from './staff-avatar'
 
-type Message = {
+export type ChatMessage = {
   id: number
   sender: string
   supportName: string | null
@@ -19,9 +19,11 @@ type Message = {
   readAt?: string | null
   fileUploaded?: boolean
   attachment?: ChatAttachment | null
+  viaAva?: boolean
+  avaTopic?: string | null
 }
 
-function mergeMessages(current: Message[] | null, rows: Message[]) {
+function mergeMessages(current: ChatMessage[] | null, rows: ChatMessage[]) {
   if (!current) return rows
   const seen = new Map(current.map(({ id, readAt }) => [id, readAt]))
   return rows.map((row) => ({
@@ -32,6 +34,7 @@ function mergeMessages(current: Message[] | null, rows: Message[]) {
 
 export function ChatThread({
   load,
+  feed,
   send,
   markRead,
   onRead,
@@ -43,7 +46,8 @@ export function ChatThread({
   replyNotice,
   canAttach = false,
 }: {
-  load: () => Promise<Message[]>
+  load?: () => Promise<ChatMessage[]>
+  feed?: { messages: ChatMessage[] | null; error: boolean; refresh: () => void }
   send: (body: string, attachment?: ChatAttachmentDraft) => Promise<unknown>
   markRead?: (through: number) => Promise<unknown>
   onRead?: () => void
@@ -56,14 +60,17 @@ export function ChatThread({
   canAttach?: boolean
 }) {
   const composingAsSupport = ownSender === 'agent' || ownSender === 'support'
-  const [messages, setMessages] = useState<Message[] | null>(null)
+  const [loadedMessages, setMessages] = useState<ChatMessage[] | null>(null)
+  const messages = feed ? feed.messages : loadedMessages
+  const refreshFeed = feed?.refresh
   const [body, setBody] = useState('')
   const [attachment, setAttachment] = useState<ChatAttachmentDraft | null>(null)
   const [attachmentError, setAttachmentError] = useState('')
   const draft = composingAsSupport ? withoutCustomerGreeting(body) : body.trim()
   const [pending, setPending] = useState(false)
   const [sendError, setSendError] = useState(false)
-  const [loadError, setLoadError] = useState(false)
+  const [pollError, setLoadError] = useState(false)
+  const loadError = feed?.error ?? pollError
   const [inView, setInView] = useState(false)
   const [readError, setReadError] = useState(false)
   const [reading, setReading] = useState(false)
@@ -119,6 +126,11 @@ export function ChatThread({
   }, [lastMessageId])
 
   const refresh = useCallback(async (isActive: () => boolean = () => true) => {
+    if (refreshFeed) {
+      refreshFeed()
+      return
+    }
+    if (!load) return
     const request = ++latestLoad.current
     try {
       const rows = await load()
@@ -129,9 +141,10 @@ export function ChatThread({
     } catch {
       if (isActive() && request === latestLoad.current) setLoadError(true)
     }
-  }, [load])
+  }, [load, refreshFeed])
 
   useEffect(() => {
+    if (!load) return
     let active = true
     let timer: ReturnType<typeof setTimeout>
     async function poll() {
@@ -143,7 +156,7 @@ export function ChatThread({
       active = false
       clearTimeout(timer)
     }
-  }, [refresh])
+  }, [load, refresh])
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -199,6 +212,11 @@ export function ChatThread({
                   <MessageTime at={message.at} />
                 </div>
                 {fromSupport && <p className="mb-2 text-sm">{customerGreeting}</p>}
+                {message.viaAva && (
+                  <p className="mb-1 text-xs font-medium text-muted-foreground">
+                    Forwarded by Ava{composingAsSupport && message.avaTopic ? ` · ${message.avaTopic}` : ''}
+                  </p>
+                )}
                 <p className="wrap-anywhere whitespace-pre-wrap text-sm leading-relaxed">
                   {fromSupport ? withoutCustomerGreeting(message.body) : message.body}
                 </p>

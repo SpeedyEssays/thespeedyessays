@@ -2,39 +2,65 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { MessageCircle, Volume2, X } from 'lucide-react'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
-import { ChatThread } from '@/components/chat-thread'
-import { chatPayload, type ChatAttachmentDraft } from '@/lib/chat-message'
-import { markVisitorChatRead, readVisitorChat, sendVisitorChat } from '@/lib/chat.functions'
+import { AvaChat, avaAvatar, readAvaSession } from '@/components/ava-chat'
+import { UnreadBadge } from '@/components/chat-indicators'
+import { SupportChatPanel, supportGreeting, useWebsiteSupportChat } from '@/components/website-support-chat'
 import { getServerUser } from '@/lib/identity.functions'
 import { getOnlineSupport } from '@/lib/staff-presence.functions'
 import { useInboxData } from '@/lib/use-inbox-data'
 
-const load = () => readVisitorChat()
-const send = (body: string, attachment?: ChatAttachmentDraft) => sendVisitorChat({ data: chatPayload({ body }, attachment) })
-const markRead = (through: number) => markVisitorChatRead({ data: { through } })
-const greeting = 'Hi there, how can we help you?'
 const priceGreeting = 'Looking for a better price? Tell me what you need, and I’ll see what I can do.'
 const greetingDismissed = 'se-chat-greeting-dismissed'
 const alertPlayed = 'se-chat-pop-played'
 
-export function SupportChat({ onRead, canAttach = false }: { onRead?: () => void; canAttach?: boolean }) {
+type VisitorAccess = { kind: 'customer' | 'visitor'; identity: string; history: ReturnType<typeof readAvaSession> }
+type ChatAccess = { kind: 'checking' } | { kind: 'staff' } | VisitorAccess
+
+export function VisitorChat({ identity, initialHistory, canAttach, onRead }: {
+  identity: string
+  initialHistory?: ReturnType<typeof readAvaSession>
+  canAttach?: boolean
+  onRead?: () => void
+}) {
+  const [history, setHistory] = useState(initialHistory)
+  const [mode, setMode] = useState<'ava' | 'support'>(initialHistory && !initialHistory.transferred ? 'ava' : 'support')
+  const inbox = useWebsiteSupportChat()
+  const unread = inbox.data?.messages.filter((message) => message.sender === 'agent' && message.readAt === null).length
+
   return (
-    <ChatThread
-      load={load}
-      send={send}
-      canAttach={canAttach}
-      markRead={markRead}
-      onRead={onRead}
-      ownSender="visitor"
-      otherLabel="Support"
-      emptyText={greeting}
-    />
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1" role="group" aria-label="Choose chat">
+        <Button size="sm" type="button" aria-pressed={mode === 'ava'} aria-controls="chat-ava" variant={mode === 'ava' ? 'default' : 'ghost'} onClick={() => {
+          if (!history) setHistory(readAvaSession(identity))
+          setMode('ava')
+        }}>
+          <img src={avaAvatar} alt="" width={20} height={20} className="size-5 rounded-full" /> Ava
+        </Button>
+        <Button size="sm" type="button" aria-pressed={mode === 'support'} aria-controls="chat-team" variant={mode === 'support' ? 'default' : 'ghost'} onClick={() => setMode('support')}>
+          <MessageCircle /> Support <UnreadBadge count={unread} />
+        </Button>
+      </div>
+      <div id="chat-ava" hidden={mode !== 'ava'}>
+        {history && <AvaChat
+          identity={identity}
+          initialSession={history}
+          onSupport={() => setMode('support')}
+          onHandoff={() => {
+            inbox.refresh()
+            setMode('support')
+          }}
+        />}
+      </div>
+      <div id="chat-team" hidden={mode !== 'support'}>
+        <SupportChatPanel inbox={inbox} canAttach={canAttach} onRead={onRead} />
+      </div>
+    </div>
   )
 }
 
 export function ChatWidget() {
   const [open, setOpen] = useState(false)
-  const [chatAccess, setChatAccess] = useState<'checking' | 'staff' | 'customer' | 'visitor'>('checking')
+  const [chatAccess, setChatAccess] = useState<ChatAccess>({ kind: 'checking' })
   const [showGreeting, setShowGreeting] = useState(false)
   const greetingTimer = useRef<number | undefined>(undefined)
   const audio = useRef<HTMLAudioElement>(null)
@@ -120,7 +146,7 @@ export function ChatWidget() {
                   <p>{priceGreeting}</p>
                 </>
               ) : (
-                <p>{greeting}</p>
+                <p>{supportGreeting}</p>
               )}
             </div>
             <div className="flex shrink-0">
@@ -164,14 +190,14 @@ export function ChatWidget() {
               {supportName} is online
             </p>
           )}
-          {chatAccess === 'checking' ? (
+          {chatAccess.kind === 'checking' ? (
             <p role="status" className="text-sm text-muted-foreground">Opening chat…</p>
-          ) : chatAccess === 'staff' ? (
+          ) : chatAccess.kind === 'staff' ? (
             <Button variant="outline" size="sm" asChild>
               <Link to="/admin" search={{ tab: 'chat' }}>Open staff chat inbox</Link>
             </Button>
           ) : (
-            <SupportChat canAttach={chatAccess === 'customer'} />
+            <VisitorChat identity={chatAccess.identity} initialHistory={chatAccess.history} canAttach={chatAccess.kind === 'customer'} />
           )}
         </aside>
       )}
@@ -184,10 +210,17 @@ export function ChatWidget() {
         onClick={() => {
           if (!open) {
             playAlert()
-            setChatAccess('checking')
+            setChatAccess({ kind: 'checking' })
             void getServerUser().then(
-              (user) => setChatAccess(user ? user.isAdmin ? 'staff' : 'customer' : 'visitor'),
-              () => setChatAccess('visitor'),
+              (user) => {
+                if (user?.isAdmin) {
+                  setChatAccess({ kind: 'staff' })
+                  return
+                }
+                const identity = user?.id ?? 'visitor'
+                setChatAccess({ kind: user ? 'customer' : 'visitor', identity, history: readAvaSession(identity) })
+              },
+              () => setChatAccess({ kind: 'visitor', identity: 'visitor', history: readAvaSession('visitor') }),
             )
           }
           dismissGreeting()

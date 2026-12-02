@@ -24,11 +24,19 @@ import { accountBlocked, staffAccountOnly } from './portal-access'
 import { orderCode } from './orders'
 import { readPortalSession, supportChatCookie } from './session.server'
 import { supportNameRequired } from './support-name'
+import { chatStillVisible } from './website-chat'
 
 const staffThread = z.object({ id: z.uuid() })
 const readThrough = z.object({
   through: z.number().int().positive().max(2147483647),
 })
+const chatEnded = 'This conversation has ended. Start a new chat to send a message.'
+const threadFields = {
+  id: chatConversations.id,
+  closed: chatConversations.closed,
+  closedAt: chatConversations.closedAt,
+  lastMessageAt: chatConversations.lastMessageAt,
+}
 
 type ChatDb = Pick<
   ReturnType<typeof getDb>,
@@ -44,6 +52,8 @@ async function messagesFor(conversationId: string, guestOnly = false) {
       supportName: chatMessages.supportName,
       supportAvatarId: staffAvatars.id,
       body: chatMessages.body,
+      viaAva: sql<boolean>`${chatMessages.avaHandoffId} is not null`,
+      avaTopic: chatMessages.avaTopic,
       attachmentName: chatMessages.attachmentName,
       attachmentSize: chatMessages.attachmentSize,
       at: chatMessages.createdAt,
@@ -76,23 +86,17 @@ function visitorToken() {
 
 async function accountConversation(db: ChatDb, userId: string) {
   const [conversation] = await db
-    .select({ id: chatConversations.id })
+    .select(threadFields)
     .from(chatConversations)
     .where(eq(chatConversations.userId, userId))
-    .orderBy(desc(chatConversations.lastMessageAt), asc(chatConversations.id))
+    .orderBy(asc(chatConversations.closed), desc(chatConversations.lastMessageAt), asc(chatConversations.id))
     .limit(1)
   return conversation
 }
 
-async function visitorConversation(userId?: string) {
-  if (userId) {
-    const account = await accountConversation(getDb(), userId)
-    if (account) return { id: account.id, guestOnly: false }
-  }
-  const token = visitorToken()
-  if (!token) return null
-  const [guest] = await getDb()
-    .select({ id: chatConversations.id })
+async function guestConversation(db: ChatDb, token: string) {
+  const [guest] = await db
+    .select(threadFields)
     .from(chatConversations)
     .where(
       and(
@@ -100,7 +104,21 @@ async function visitorConversation(userId?: string) {
         isNull(chatConversations.userId),
       ),
     )
-  return guest ? { id: guest.id, guestOnly: true } : null
+  return guest
+}
+
+async function visitorConversation(userId?: string, db?: ChatDb) {
+  if (userId) {
+    const account = await accountConversation(db ?? getDb(), userId)
+    if (account) return { ...account, guestOnly: false }
+  }
+  const token = visitorToken()
+  const guest = token ? await guestConversation(db ?? getDb(), token) : null
+  return guest ? { ...guest, guestOnly: true } : null
+}
+
+function closedTime(conversation: Pick<typeof chatConversations.$inferSelect, 'closed' | 'closedAt' | 'lastMessageAt'>) {
+  return conversation.closed ? (conversation.closedAt ?? conversation.lastMessageAt).toISOString() : null
 }
 
 async function openAccountConversation(
@@ -113,10 +131,10 @@ async function openAccountConversation(
     sql`select pg_advisory_xact_lock(hashtext('speedyessays:chat'), hashtext(${user.id}))`,
   )
   const existing = await accountConversation(db, user.id)
-  if (existing) return existing
+  if (existing && !existing.closed) return { id: existing.id }
 
   const identity = { userId: user.id, name: user.name, email: user.email }
-  if (token) {
+  if (token && !existing) {
     const [claimed] = await db
       .update(chatConversations)
       .set(identity)
@@ -124,6 +142,7 @@ async function openAccountConversation(
         and(
           eq(chatConversations.visitorToken, token),
           isNull(chatConversations.userId),
+          eq(chatConversations.closed, false),
         ),
       )
       .returning({ id: chatConversations.id })
@@ -137,24 +156,23 @@ async function openAccountConversation(
   return { id: created.id }
 }
 
-async function openGuestConversation(db: ChatDb, token: string) {
-  const [conversation] = await db
-    .insert(chatConversations)
-    .values({ visitorToken: token })
-    .onConflictDoUpdate({
-      target: chatConversations.visitorToken,
-      set: { closed: false },
-      setWhere: isNull(chatConversations.userId),
-    })
-    .returning()
-  if (conversation) return conversation
-
-  // A previous guest chat may now belong to an account. Start a new guest thread.
+async function openGuestConversation(db: ChatDb, token: string | null) {
+  let nextToken: string = randomUUID()
+  if (token) {
+    await db.execute(sql`select pg_advisory_xact_lock(hashtext('speedyessays:guest-chat'), hashtext(${token}))`)
+    const existing = await guestConversation(db, token)
+    if (existing && !existing.closed) return { id: existing.id, visitorToken: token }
+    if (existing) {
+      // Keep this browser's cookie usable across tabs without reopening the old thread.
+      await db.update(chatConversations).set({ visitorToken: randomUUID() }).where(eq(chatConversations.id, existing.id))
+      nextToken = token
+    }
+  }
   const [created] = await db
     .insert(chatConversations)
-    .values({ visitorToken: randomUUID() })
+    .values({ visitorToken: nextToken })
     .returning()
-  return created
+  return { id: created.id, visitorToken: created.visitorToken }
 }
 
 async function visitorChatUser() {
@@ -169,9 +187,40 @@ export const readVisitorChat = createServerFn({ method: 'GET' }).handler(
     const user = await visitorChatUser()
     if (user) await touchCustomerPresence(user.id).catch(() => {})
     const conversation = await visitorConversation(user?.id)
-    return conversation ? messagesFor(conversation.id, conversation.guestOnly) : []
+    const closedAt = conversation && closedTime(conversation)
+    if (!conversation || !chatStillVisible(closedAt)) return { id: null, closedAt: null, messages: [] }
+    return {
+      id: conversation.id,
+      closedAt,
+      messages: await messagesFor(conversation.id, conversation.guestOnly),
+    }
   },
 )
+
+async function endChat(id: string, guestOnly = false) {
+  await getDb().update(chatConversations)
+    .set({ closed: true, closedAt: sql`now()` })
+    .where(and(
+      eq(chatConversations.id, id),
+      eq(chatConversations.closed, false),
+      guestOnly ? isNull(chatConversations.userId) : undefined,
+    ))
+  return { ok: true }
+}
+
+export const endVisitorChat = createServerFn({ method: 'POST' })
+  .validator(staffThread)
+  .handler(async ({ data }) => {
+    const user = await visitorChatUser()
+    const conversation = await visitorConversation(user?.id)
+    if (conversation?.id !== data.id) throw new Error('Conversation not found.')
+    return endChat(conversation.id, conversation.guestOnly)
+  })
+
+export const endSupportChat = createServerFn({ method: 'POST' })
+  .middleware([requireAdmin])
+  .validator(staffThread)
+  .handler(({ data }) => endChat(data.id))
 
 async function markChatRead(
   conversationId: string,
@@ -203,28 +252,59 @@ async function markChatRead(
 }
 
 export const markVisitorChatRead = createServerFn({ method: 'POST' })
-  .validator(readThrough)
+  .validator(readThrough.extend({ id: z.uuid().optional() }))
   .handler(async ({ data }) => {
     const user = await visitorChatUser()
     const conversation = await visitorConversation(user?.id)
-    if (!conversation) return { ok: true }
+    if (!conversation || (data.id && data.id !== conversation.id)) return { ok: true }
     return markChatRead(conversation.id, 'agent', data.through, conversation.guestOnly)
   })
 
 export const sendVisitorChat = createServerFn({ method: 'POST' })
-  .validator((data: FormData) => chatMessageInput.parse(readChatFields(data)))
+  .validator((data: FormData) => chatMessageInput.safeExtend({
+    id: z.uuid().optional(),
+    handoffId: z.uuid().optional(),
+    avaTopic: z.string().trim().max(80).optional(),
+  }).parse(readChatFields(data)))
   .handler(async ({ data }) => {
     const user = await visitorChatUser()
     if (data.file && !user) throw new Error('Sign in as a customer to share a file.')
     const token = visitorToken()
-    const guestToken = await getDb().transaction(async (tx) => {
+    const result = await getDb().transaction(async (tx) => {
+      if (data.handoffId) {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext('speedyessays:ava-handoff'), hashtext(${data.handoffId}))`)
+        const [previous] = await tx.select({
+          id: chatConversations.id,
+          userId: chatConversations.userId,
+          token: chatConversations.visitorToken,
+        }).from(chatMessages)
+          .innerJoin(chatConversations, eq(chatConversations.id, chatMessages.conversationId))
+          .where(eq(chatMessages.avaHandoffId, data.handoffId))
+        if (previous) {
+          if (previous.userId ? previous.userId !== user?.id : previous.token !== token) {
+            throw new Error('This question couldn’t be forwarded. Start a new support message.')
+          }
+          return { id: previous.id, guestToken: null }
+        }
+      }
+      if (data.id) {
+        const current = await visitorConversation(user?.id, tx)
+        if (current?.id !== data.id || current.closed) throw new Error(chatEnded)
+      }
       const conversation = user
         ? await openAccountConversation(tx, user, token)
-        : await openGuestConversation(tx, token ?? randomUUID())
-      await tx
+        : await openGuestConversation(tx, token)
+      if (data.id && conversation.id !== data.id) throw new Error(chatEnded)
+      const [active] = await tx
         .update(chatConversations)
-        .set({ lastMessageAt: new Date(), closed: false })
-        .where(eq(chatConversations.id, conversation.id))
+        .set({ lastMessageAt: new Date() })
+        .where(and(
+          eq(chatConversations.id, conversation.id),
+          eq(chatConversations.closed, false),
+          user ? eq(chatConversations.userId, user.id) : isNull(chatConversations.userId),
+        ))
+        .returning({ id: chatConversations.id })
+      if (!active) throw new Error(chatEnded)
 
       const [{ count }] = await tx
         .select({ count: sql<number>`count(*)::int` })
@@ -245,13 +325,18 @@ export const sendVisitorChat = createServerFn({ method: 'POST' })
           conversationId: conversation.id,
           sender: 'visitor',
           body: data.body,
+          avaHandoffId: data.handoffId,
+          avaTopic: data.handoffId ? data.avaTopic : undefined,
           ...attachment,
         })
         .onConflictDoNothing({ target: chatMessages.attachmentKey })
-      return 'visitorToken' in conversation ? conversation.visitorToken : null
+      return {
+        id: conversation.id,
+        guestToken: 'visitorToken' in conversation ? conversation.visitorToken : null,
+      }
     })
-    if (typeof guestToken === 'string') {
-      setCookie(supportChatCookie, guestToken, {
+    if (typeof result.guestToken === 'string') {
+      setCookie(supportChatCookie, result.guestToken, {
         httpOnly: true,
         sameSite: 'lax',
         secure: process.env.NODE_ENV === 'production',
@@ -259,7 +344,7 @@ export const sendVisitorChat = createServerFn({ method: 'POST' })
         maxAge: 2592000,
       })
     }
-    return { ok: true }
+    return { ok: true, id: result.id }
   })
 
 export const openCustomerChat = createServerFn({ method: 'POST' })
@@ -283,7 +368,7 @@ export const openCustomerChat = createServerFn({ method: 'POST' })
 
 export const listSupportChats = createServerFn({ method: 'GET' })
   .middleware([requireAdmin])
-  .validator(z.object({ focus: z.uuid().optional() }).optional())
+  .validator(z.object({ focus: z.uuid().optional(), closed: z.boolean().optional() }).optional())
   .handler(async ({ data }) => {
     const rows = await getDb()
       .select({
@@ -294,6 +379,18 @@ export const listSupportChats = createServerFn({ method: 'GET' })
         >`coalesce(${customerProfiles.displayName}, ${chatConversations.name})`,
         email: chatConversations.email,
         at: chatConversations.lastMessageAt,
+        closed: chatConversations.closed,
+        closedAt: chatConversations.closedAt,
+        waitingFromAva: sql<boolean>`exists (
+          select 1 from ${chatMessages} handoff
+          where handoff.conversation_id = ${chatConversations}."id"
+            and handoff.ava_handoff_id is not null and handoff.removed_at is null
+            and not exists (
+              select 1 from ${chatMessages} agent
+              where agent.conversation_id = handoff.conversation_id
+                and agent.sender = 'agent' and agent.id > handoff.id
+            )
+        )`,
         latest: sql<string | null>`(
           select coalesce(nullif(left(cm.body, 240), ''), cm.attachment_name) from ${chatMessages} cm where cm.conversation_id = ${chatConversations}."id"
           and cm.removed_at is null order by cm.id desc limit 1
@@ -313,15 +410,24 @@ export const listSupportChats = createServerFn({ method: 'GET' })
         customerProfiles,
         eq(customerProfiles.userId, chatConversations.userId),
       )
+      .where(data?.closed === undefined && data?.focus
+        ? sql`${chatConversations.closed} = false or ${chatConversations.id} = ${data.focus}::uuid`
+        : eq(chatConversations.closed, data?.closed ?? false))
       .orderBy(
         ...(data?.focus
           ? [desc(sql`${chatConversations.id} = ${data.focus}::uuid`)]
           : []),
-        desc(chatConversations.lastMessageAt),
+        data?.closed
+          ? desc(sql`coalesce(${chatConversations.closedAt}, ${chatConversations.lastMessageAt})`)
+          : desc(chatConversations.lastMessageAt),
         asc(chatConversations.id),
       )
       .limit(200)
-    return rows.map((row) => ({ ...row, at: row.at.toISOString() }))
+    return rows.map(({ at, ...row }) => ({
+      ...row,
+      at: at.toISOString(),
+      closedAt: closedTime({ ...row, lastMessageAt: at }),
+    }))
   })
 
 export const readSupportChat = createServerFn({ method: 'GET' })
@@ -376,7 +482,7 @@ export const getCustomerInboxCounts = createServerFn({ method: 'GET' })
   .handler(async ({ context }) => {
     const conversation = await visitorConversation(context.user.id)
     const [website, orders, notifications] = await Promise.all([
-      conversation
+      conversation && chatStillVisible(closedTime(conversation))
         ? getDb()
             .select({ unread: count() })
             .from(chatMessages)
@@ -406,7 +512,12 @@ export const getStaffInboxCounts = createServerFn({ method: 'GET' })
       db.select({ customerId: chatConversations.userId, unread: count() })
         .from(chatMessages)
         .innerJoin(chatConversations, eq(chatConversations.id, chatMessages.conversationId))
-        .where(and(eq(chatMessages.sender, 'visitor'), isNull(chatMessages.readAt), isNull(chatMessages.removedAt)))
+        .where(and(
+          eq(chatConversations.closed, false),
+          eq(chatMessages.sender, 'visitor'),
+          isNull(chatMessages.readAt),
+          isNull(chatMessages.removedAt),
+        ))
         .groupBy(chatConversations.userId),
       unreadOrders(),
       db.select({ id: customerPresence.userId }).from(customerPresence).where(activeCustomer),
@@ -435,9 +546,9 @@ export const sendSupportChat = createServerFn({ method: 'POST' })
       const [conversation] = await tx
         .update(chatConversations)
         .set({ lastMessageAt: new Date() })
-        .where(eq(chatConversations.id, data.id))
+        .where(and(eq(chatConversations.id, data.id), eq(chatConversations.closed, false)))
         .returning({ id: chatConversations.id })
-      if (!conversation) throw new Error('Conversation not found.')
+      if (!conversation) throw new Error(chatEnded)
       const attachment = await saveChatAttachment(`website/${conversation.id}`, context.user.id, data)
       await tx
         .insert(chatMessages)

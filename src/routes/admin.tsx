@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { OnlineDot, UnreadBadge } from '@/components/chat-indicators'
 import { ChatThread } from '@/components/chat-thread'
+import { EndChat } from '@/components/end-chat'
 import { OrderDeadline } from '@/components/order-deadline'
 import { OrderPanel } from '@/components/order-panel'
 import { PortalShell } from '@/components/portal-shell'
@@ -30,6 +31,7 @@ import { StaffPaymentReminder } from '@/components/staff-payment-reminder'
 import { StaffPaymentTest } from '@/components/staff-payment-test'
 import { StaffProfile } from '@/components/staff-profile'
 import {
+  endSupportChat,
   getStaffInboxCounts,
   listSupportChats,
   markSupportChatRead,
@@ -500,10 +502,14 @@ function SupportInbox({
   onRead: () => void
 }) {
   const [selected, setSelected] = useState(focus ?? '')
+  const [view, setView] = useState<'active' | 'closed'>('active')
   const [marking, setMarking] = useState(false)
   const [markError, setMarkError] = useState(false)
-  const load = useCallback(() => listSupportChats({ data: { focus } }), [focus])
-  const { data: chats, error, refresh } = useInboxData(load, 7000)
+  const load = useCallback(() => listSupportChats({ data: {
+    focus, closed: view === 'closed' ? true : focus ? undefined : false,
+  } }), [focus, view])
+  const { data, error, refresh } = useInboxData(load, 7000)
+  const chats = data?.filter((item) => view === 'closed' ? item.closed : !item.closed || item.id === focus)
   const chat = chats?.find((item) => item.id === selected)
   const refreshAfterRead = useCallback(() => {
     refresh()
@@ -524,12 +530,16 @@ function SupportInbox({
   }
   return (
     <section className="space-y-3" aria-label="Website chat inbox">
+      <div className="flex gap-2" role="group" aria-label="Conversation status">
+        <Button size="sm" type="button" aria-pressed={view === 'active'} variant={view === 'active' ? 'default' : 'outline'} onClick={() => { setView('active'); setSelected(focus ?? '') }}>Active chats</Button>
+        <Button size="sm" type="button" aria-pressed={view === 'closed'} variant={view === 'closed' ? 'default' : 'outline'} onClick={() => { setView('closed'); setSelected('') }}>Closed chats</Button>
+      </div>
       {error && (
         <p role="status" className="text-destructive">
           Conversations couldn’t load. Retrying…
         </p>
       )}
-      {chats === null && !error && <p role="status">Loading conversations…</p>}
+      {data === null && !error && <p role="status">Loading conversations…</p>}
       {markError && (
         <p role="alert" className="text-sm text-destructive">
           Couldn’t mark the conversation as read. Try again.
@@ -537,12 +547,12 @@ function SupportInbox({
       )}
       {chats?.length === 0 && (
         <p className="rounded-xl border bg-card p-5">
-          No website chats yet. You can also start a chat from Customers.
+          {view === 'closed' ? 'No closed chats.' : 'No active chats. You can also start a chat from Customers.'}
         </p>
       )}
       {Boolean(chats?.length) && (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-          <div className="space-y-2" aria-label="Conversations">
+          <div className="max-h-[38rem] space-y-2 overflow-y-auto" aria-label="Conversations">
             {chats?.map((item) => (
               <div
                 key={item.id}
@@ -569,9 +579,9 @@ function SupportInbox({
                   <span className="block truncate">
                     {item.latest ?? 'Start a conversation'}
                   </span>
-                  {item.sender === 'visitor' && (
+                  {(item.closed || item.waitingFromAva || item.sender === 'visitor') && (
                     <span className="block text-xs text-muted-foreground">
-                      Awaiting reply
+                      {item.closed ? 'Closed' : item.waitingFromAva ? 'Ava handoff · Awaiting support' : 'Awaiting reply'}
                     </span>
                   )}
                 </button>
@@ -600,6 +610,12 @@ function SupportInbox({
                   <StaffCustomerPresence key={chat.userId} userId={chat.userId} />
                 )}
               </div>
+              <div className="flex flex-wrap gap-1">
+                {!chat.closed && <EndChat onEnd={async () => {
+                  await endSupportChat({ data: { id: chat.id } })
+                  setView('closed')
+                  refreshAfterRead()
+                }} />}
               {chat.userId && (
                 <Button size="sm" variant="outline" asChild>
                   <Link
@@ -610,11 +626,13 @@ function SupportInbox({
                   </Link>
                 </Button>
               )}
+              </div>
             </header>
             <SupportConversation
               key={chat.id}
               id={chat.id}
               customer={Boolean(chat.userId)}
+              closed={chat.closed}
               onRead={refreshAfterRead}
             />
           </div> : (
@@ -631,10 +649,12 @@ function SupportInbox({
 function SupportConversation({
   id,
   customer,
+  closed,
   onRead,
 }: {
   id: string
   customer: boolean
+  closed: boolean
   onRead: () => void
 }) {
   const { supportName } = Route.useRouteContext()
@@ -659,7 +679,7 @@ function SupportConversation({
       ownLabel="Support"
       otherLabel={customer ? 'Customer' : 'Visitor'}
       emptyText="No messages yet."
-      replyNotice={supportName ? undefined : supportNameRequired}
+      replyNotice={closed ? 'This conversation has ended.' : supportName ? undefined : supportNameRequired}
     />
   )
 }

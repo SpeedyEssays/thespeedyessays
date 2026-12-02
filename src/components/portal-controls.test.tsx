@@ -946,21 +946,28 @@ it("shows a USD payment reminder and opens checkout for the linked order", async
     id: "reminder",
     kind: "payment-reminder",
     title: "Payment reminder for SE-48008",
+    body: "Use Complete payment to pay the balance on your order.",
     senderName: "Marvin",
     createdAt: "2026-11-25T22:00:00.000Z",
+    readAt: null,
     orderCode: "SE-48008",
     payment: { topic: "Demo order", paid: false, payable: true, amount: 8.96 },
   };
   stubs.listMyNotifications.mockResolvedValue({
     entries: [entry],
+    page: 0,
+    filter: "all",
+    unreadOnly: false,
     hasMore: false,
   });
   stubs.startCheckout.mockResolvedValue({ url: "#order-reminder-checkout" });
   render(<CustomerNotifications unread={1} onRead={vi.fn()} />);
 
-  expect(
-    await screen.findByText("Payment reminder for SE-48008"),
-  ).toBeInTheDocument();
+  await user.click(
+    await screen.findByRole("button", {
+      name: /Payment reminder for SE-48008/,
+    }),
+  );
   expect(screen.getByText("Amount due · $8.96 USD")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Complete payment" }));
   expect(stubs.startCheckout).toHaveBeenCalledExactlyOnceWith({

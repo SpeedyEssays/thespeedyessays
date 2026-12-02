@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { OnlineDot, UnreadBadge } from '@/components/chat-indicators'
 import { StaffCustomerPresence } from '@/components/staff-customer-presence'
+import { StaffCustomerDashboard } from '@/components/staff-customer-dashboard'
 import { StaffCustomerWallet } from '@/components/staff-customer-wallet'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -153,6 +154,7 @@ function CustomerDetails({
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const [notice, setNotice] = useState('')
+  const [showDashboard, setShowDashboard] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -227,6 +229,9 @@ function CustomerDetails({
           </p>
           <StaffCustomerPresence userId={id} />
           <div className="my-4 flex flex-wrap gap-2">
+            <Button type="button" variant="outline" aria-expanded={showDashboard} onClick={() => setShowDashboard(!showDashboard)}>
+              {showDashboard ? 'Hide dashboard preview' : 'View customer dashboard'}
+            </Button>
             <Button variant="outline" asChild>
               <Link to="/admin" search={{ tab: 'orders', customer: id }}>
                 View orders
@@ -252,6 +257,7 @@ function CustomerDetails({
               Open website chat
             </Button>
           </div>
+          {showDashboard && <StaffCustomerDashboard id={id} />}
           <form key={customer.revision} onSubmit={save} className="space-y-3">
             <div className="space-y-2">
               <Label htmlFor="customer-name">Customer display name</Label>

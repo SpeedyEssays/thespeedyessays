@@ -307,6 +307,7 @@ export const chatConversations = pgTable(
     email: text(),
     page: text(),
     closed: boolean().notNull().default(false),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
     lastMessageAt: timestamp('last_message_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -330,6 +331,8 @@ export const chatMessages = pgTable(
       .notNull()
       .references(() => chatConversations.id, { onDelete: 'cascade' }),
     sender: text().notNull(), // 'visitor' | 'agent'
+    avaHandoffId: uuid('ava_handoff_id').unique(),
+    avaTopic: text('ava_topic'),
     supportName: text('support_name'),
     supportUserId: text('support_user_id'),
     body: text().notNull(),
