@@ -193,6 +193,7 @@ export function ChatThread({
 
   return (
     <div className="space-y-3">
+      {writerConversation && <p className="text-xs text-muted-foreground">Message timestamps use New York time.</p>}
       <div
         ref={log}
         className="max-h-72 overflow-auto rounded-lg border bg-muted/30 p-3"

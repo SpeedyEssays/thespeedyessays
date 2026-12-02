@@ -11,6 +11,7 @@ import {
   StaffWriterAnnouncements,
   StaffWriterPayouts,
 } from "@/components/staff-writer-services";
+import { StaffWriterPaymentRequests } from "@/components/staff-writer-finance";
 import { StaffWriterTickets } from "@/components/writer-support";
 import { LocalTime } from "@/components/local-time";
 import { Badge } from "@/components/ui/badge";
@@ -35,7 +36,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useInboxData } from "@/lib/use-inbox-data";
 import { changeWriterStatus, listStaffWriters } from "@/lib/writers.functions";
-import { writerFileLabels } from "@/lib/writers";
+import { writerDisplayId, writerFileLabels } from "@/lib/writers";
 
 type Writer = Awaited<ReturnType<typeof listStaffWriters>>["writers"][number];
 
@@ -73,7 +74,15 @@ export function StaffWriters() {
 
   const writers =
     data?.writers.filter((writer) =>
-      (writer.name + " " + writer.email).toLowerCase().includes(queries),
+      (
+        writer.name +
+        " " +
+        writer.email +
+        " " +
+        writerDisplayId(writer.writerNumber)
+      )
+        .toLowerCase()
+        .includes(queries),
     ) ?? [];
   return (
     <section className="space-y-5" aria-labelledby="staff-writers">
@@ -116,6 +125,7 @@ export function StaffWriters() {
             </TabsTrigger>
             <TabsTrigger value="tickets">Support tickets</TabsTrigger>
             <TabsTrigger value="payouts">Payout accounts</TabsTrigger>
+            <TabsTrigger value="payments">Payment requests</TabsTrigger>
             <TabsTrigger value="announcements">Announcements</TabsTrigger>
           </TabsList>
           <TabsContent
@@ -249,7 +259,12 @@ export function StaffWriters() {
                   {writers.map((writer) => (
                     <TableRow key={writer.id}>
                       <TableCell>
-                        <span className="font-medium">{writer.name}</span>
+                        <span className="font-medium">
+                          {writer.name}
+                          <span className="block text-xs font-normal text-muted-foreground">
+                            {writerDisplayId(writer.writerNumber)}
+                          </span>
+                        </span>
                         <span className="block text-xs text-muted-foreground">
                           {writer.email}
                         </span>
@@ -302,6 +317,9 @@ export function StaffWriters() {
           </TabsContent>
           <TabsContent value="payouts" className="mt-3">
             <StaffWriterPayouts />
+          </TabsContent>
+          <TabsContent value="payments" className="mt-3">
+            <StaffWriterPaymentRequests />
           </TabsContent>
           <TabsContent value="announcements" className="mt-3">
             <StaffWriterAnnouncements />

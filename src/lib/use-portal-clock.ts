@@ -55,6 +55,10 @@ function subscribeMessageClock(onChange: () => void) {
   };
 }
 
+export function useLiveOrderClock() {
+  return useSyncExternalStore(subscribeMessageClock, readClock, serverClock);
+}
+
 export function useMessageAge(at: string) {
   const sentAt = Date.parse(at);
   return useSyncExternalStore(

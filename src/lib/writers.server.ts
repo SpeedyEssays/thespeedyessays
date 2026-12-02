@@ -11,7 +11,6 @@ import {
 import type { SessionUser } from "./session.server";
 import { orderCode, orderIdFromCode } from "./orders";
 import {
-  assignedWriterDeadline,
   openWriterOrderStatuses,
   writerFeeCents,
   writerOrderTab,
@@ -165,7 +164,6 @@ export function writerOrderSummary(
   assignment?: Assignment,
   submitted = false,
 ) {
-  const offered = assignment?.decision === "offered";
   return {
     code: orderCode(order.id),
     topic: order.topic,
@@ -175,10 +173,9 @@ export function writerOrderSummary(
     wordCount: order.wordCount,
     slideCount: order.slideCount,
     feeCents: assignment?.feeCents ?? writerFeeCents(order.priceCents),
-    turnaroundMs:
-      assignment && !offered
-        ? null
-        : writerTurnaroundMs(customerDeadline(order), now),
+    turnaroundMs: assignment
+      ? null
+      : writerTurnaroundMs(customerDeadline(order), now),
     assignmentId: assignment?.id ?? null,
     stage: assignment
       ? writerOrderTab(
@@ -188,16 +185,14 @@ export function writerOrderSummary(
           assignment.decision,
         )
       : null,
-    writerDeadline: offered
-      ? assignedWriterDeadline(customerDeadline(order), now).toISOString()
-      : assignment
-        ? new Date(
-            Math.min(
-              assignment.dueAt.getTime(),
-              customerDeadline(order).getTime(),
-            ),
-          ).toISOString()
-        : null,
+    writerDeadline: assignment
+      ? new Date(
+          Math.min(
+            assignment.dueAt.getTime(),
+            customerDeadline(order).getTime(),
+          ),
+        ).toISOString()
+      : null,
     assignedAt: assignment?.assignedAt.toISOString() ?? null,
   };
 }

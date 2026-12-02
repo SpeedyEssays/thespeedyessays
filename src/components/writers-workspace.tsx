@@ -7,7 +7,9 @@ import {
   ChevronRight,
   CircleUserRound,
   ClipboardList,
-  CreditCard,
+  Clock3,
+  RotateCcw,
+  Scale,
   Headphones,
   Megaphone,
   MessageSquare,
@@ -33,7 +35,9 @@ import {
 } from "@/components/ui/table";
 import { WriterOfferActions } from "@/components/writer-offer-actions";
 import { WriterOrder } from "@/components/writer-order";
-import { WriterAccounts, WriterProfile } from "@/components/writer-settings";
+import { WriterProfile } from "@/components/writer-settings";
+import { WriterFinancialOverview } from "@/components/writer-financial-overview";
+import { WriterLegal } from "@/components/writer-legal";
 import { WriterSupportWidget } from "@/components/writer-support";
 import { formatDeadlineDistance } from "@/lib/order-deadline";
 import {
@@ -46,13 +50,20 @@ import { useOrderClock } from "@/lib/use-portal-clock";
 import { cn } from "@/lib/utils";
 import { getWriterWorkspace } from "@/lib/writers.functions";
 import { readWriterAnnouncements } from "@/lib/writer-services.functions";
-import { writerOrderTabLabels, type WriterOrderTab } from "@/lib/writers";
+import {
+  formatWriterDeadlineDistance,
+  writerDisplayId,
+  writerOrderTabLabels,
+  type WriterOrderTab,
+} from "@/lib/writers";
 
 import { WriterBrand, WriterCopyright } from "../../writerswave/brand";
 import "../../writerswave/design.css";
 
 const views = [
   "available",
+  "in-progress",
+  "revision",
   "assignments",
   "messages",
   "announcements",
@@ -60,8 +71,12 @@ const views = [
   "earnings",
   "accounts",
   "profile",
+  "legal",
 ] as const;
 const stages = Object.keys(writerOrderTabLabels) as WriterOrderTab[];
+const myOrderStages = stages.filter(
+  (stage) => stage !== "active" && stage !== "revision",
+);
 export const writerWorkspaceSearch = z.object({
   view: z.enum(views).optional().catch(undefined),
   stage: z.enum(stages).optional().catch(undefined),
@@ -75,12 +90,14 @@ type View = (typeof views)[number];
 
 const navigation = [
   { view: "available", label: "Available orders", Icon: BriefcaseBusiness },
+  { view: "in-progress", label: "In progress", Icon: Clock3 },
+  { view: "revision", label: "On revision", Icon: RotateCcw },
   { view: "assignments", label: "My orders", Icon: ClipboardList },
   { view: "messages", label: "Messages", Icon: MessageSquare },
   { view: "announcements", label: "Announcements", Icon: Megaphone },
   { view: "feedback", label: "Feedback", Icon: Star },
-  { view: "earnings", label: "Earnings", Icon: Wallet },
-  { view: "accounts", label: "Accounts", Icon: CreditCard },
+  { view: "earnings", label: "Financial overview", Icon: Wallet },
+  { view: "legal", label: "Legal", Icon: Scale },
   { view: "profile", label: "Profile", Icon: CircleUserRound },
 ] as const;
 
@@ -95,7 +112,22 @@ export function WritersWorkspace({
   blocked?: boolean;
   search: z.infer<typeof writerWorkspaceSearch>;
 }) {
-  const { view = "available", stage = "active", order } = search;
+  const {
+    view: requestedView = "available",
+    stage: requestedStage = "applied",
+    order,
+  } = search;
+  const view =
+    requestedView === "assignments" && requestedStage === "active"
+      ? "in-progress"
+      : requestedView === "assignments" && requestedStage === "revision"
+        ? "revision"
+        : requestedView;
+  const stage =
+    requestedStage === "revision" || requestedStage === "active"
+      ? "applied"
+      : requestedStage;
+  const activeView = view === "accounts" ? "earnings" : view;
   const { data, error, refresh } = useInboxData(
     getWriterWorkspace,
     15_000,
@@ -224,7 +256,11 @@ export function WritersWorkspace({
 
   if (!workspace.work)
     return (
-      <WriterShell signedIn name={workspace.account.name}>
+      <WriterShell
+        signedIn
+        name={workspace.account.name}
+        writerNumber={workspace.account.writerNumber}
+      >
         <section
           className="mx-auto mt-8 max-w-lg space-y-3 rounded-2xl border border-slate-200 bg-white p-7 shadow-sm"
           aria-labelledby="writer-access-state"
@@ -256,12 +292,12 @@ export function WritersWorkspace({
 
   const work = workspace.work;
   const appliedCodes = new Set(work.applied.map((item) => item.code));
-  const openAssignments = work.assigned.filter(
-    (item) =>
-      item.stage === "active" ||
-      item.stage === "review" ||
-      item.stage === "revision",
+  const inProgress = work.assigned.filter((item) => item.stage === "active");
+  const revisions = work.assigned.filter((item) => item.stage === "revision");
+  const inReview = work.assigned.filter(
+    (item) => item.stage === "review",
   ).length;
+  const openAssignments = inProgress.length + revisions.length + inReview;
   const stageRows =
     stage === "applied"
       ? work.applied
@@ -273,13 +309,19 @@ export function WritersWorkspace({
   ).length;
   const counts: Partial<Record<View, number>> = {
     available: work.market.length,
-    assignments: openAssignments,
+    "in-progress": inProgress.length,
+    revision: revisions.length,
+    assignments: offers.length + inReview,
     messages: offers.length + work.unread,
     announcements: unreadAnnouncements,
   };
 
   return (
-    <WriterShell signedIn name={workspace.account.name}>
+    <WriterShell
+      signedIn
+      name={workspace.account.name}
+      writerNumber={workspace.account.writerNumber}
+    >
       <div className="grid items-start gap-5 lg:grid-cols-[13.5rem_minmax(0,1fr)]">
         <aside className="min-w-0 space-y-3 lg:sticky lg:top-5">
           <nav
@@ -291,7 +333,7 @@ export function WritersWorkspace({
                 to="/writers"
                 search={{ view: destination }}
                 key={destination}
-                aria-current={view === destination ? "page" : undefined}
+                aria-current={activeView === destination ? "page" : undefined}
                 aria-label={
                   destination === "messages" && counts.messages
                     ? "Messages, " + counts.messages + " notifications"
@@ -299,7 +341,7 @@ export function WritersWorkspace({
                 }
                 className={cn(
                   "inline-flex min-h-10 shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-indigo-600",
-                  view === destination
+                  activeView === destination
                     ? "bg-indigo-100 text-indigo-950"
                     : "text-slate-700 hover:bg-slate-100 hover:text-slate-950",
                 )}
@@ -348,7 +390,7 @@ export function WritersWorkspace({
                 className="inline-flex items-center gap-2 text-sm font-semibold text-indigo-800 hover:underline"
               >
                 <ArrowLeft className="size-4" aria-hidden="true" />{" "}
-                {navigation.find((item) => item.view === view)?.label}
+                {navigation.find((item) => item.view === activeView)?.label}
               </Link>
               <WriterOrder
                 key={order}
@@ -367,13 +409,6 @@ export function WritersWorkspace({
               {view === "available" && (
                 <>
                   <section className="ww-cover rounded-2xl px-5 py-5 text-white sm:px-6 sm:py-6">
-                    <p className="mb-2 inline-flex items-center gap-2 text-xs font-medium text-indigo-50">
-                      <span
-                        className="size-2 rounded-full bg-emerald-300"
-                        aria-hidden="true"
-                      />{" "}
-                      Approved writer
-                    </p>
                     <h1 className="ww-workspace-title wrap-anywhere text-3xl font-semibold sm:text-4xl">
                       Welcome, {workspace.account.name}
                     </h1>
@@ -388,8 +423,9 @@ export function WritersWorkspace({
                       value={openAssignments}
                     />
                     <Metric
-                      label="Approved earnings"
-                      value={formatUSD(work.approvedCents / 100)}
+                      label="Balance"
+                      value={formatUSD(work.balanceCents / 100)}
+                      positive
                     />
                     <Metric
                       label="Rating 30"
@@ -408,6 +444,24 @@ export function WritersWorkspace({
                   />
                 </>
               )}
+              {view === "in-progress" && (
+                <OrderList
+                  key="in-progress"
+                  title="In progress"
+                  rows={inProgress}
+                  appliedCodes={appliedCodes}
+                  view={view}
+                />
+              )}
+              {view === "revision" && (
+                <OrderList
+                  key="on-revision"
+                  title="On revision"
+                  rows={revisions}
+                  appliedCodes={appliedCodes}
+                  view={view}
+                />
+              )}
               {view === "assignments" && (
                 <section className="space-y-4">
                   <h1 className="font-sans text-2xl font-bold">My orders</h1>
@@ -415,7 +469,7 @@ export function WritersWorkspace({
                     className="flex flex-wrap gap-2"
                     aria-label="Order status"
                   >
-                    {stages.map((key) => {
+                    {myOrderStages.map((key) => {
                       const count =
                         key === "applied"
                           ? work.applied.length
@@ -474,57 +528,20 @@ export function WritersWorkspace({
               {view === "feedback" && (
                 <WriterFeedback rows={work.feedback} rating={work.rating30} />
               )}
-              {view === "accounts" && (
-                <WriterAccounts onSupport={() => setSupportOpen(true)} />
+              {activeView === "earnings" && (
+                <WriterFinancialOverview
+                  key={view}
+                  initialTab={view === "accounts" ? "accounts" : "current"}
+                  pendingCents={work.deliveredCents}
+                  onChange={refresh}
+                  onSupport={() => setSupportOpen(true)}
+                />
               )}
               {view === "profile" && (
                 <WriterProfile account={workspace.account} onChange={refresh} />
               )}
-              {view === "earnings" && (
-                <section className="space-y-4">
-                  <h1 className="font-sans text-2xl font-bold">Earnings</h1>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <Metric
-                      label="Approved earnings"
-                      value={formatUSD(work.approvedCents / 100)}
-                    />
-                    <Metric
-                      label="Awaiting customer approval"
-                      value={formatUSD(work.deliveredCents / 100)}
-                    />
-                  </div>
-                  <OrderList
-                    title="Earnings by order"
-                    rows={work.assigned.filter(
-                      (item) =>
-                        item.stage === "approved" ||
-                        item.stage === "delivered" ||
-                        item.stage === "review",
-                    )}
-                    appliedCodes={appliedCodes}
-                    view={view}
-                  />
-                  <details className="rounded-2xl border border-slate-200 bg-white p-5 text-sm shadow-sm">
-                    <summary className="cursor-pointer font-semibold text-slate-950">
-                      Prices and deadlines
-                    </summary>
-                    <ul className="mt-3 space-y-2 leading-relaxed text-slate-700">
-                      <li>
-                        Your price is set when Support offers you an order. It
-                        appears in approved earnings after the customer approves
-                        the order.
-                      </li>
-                      <li>
-                        Upload a draft before asking Support to extend your
-                        deadline.
-                      </li>
-                      <li>
-                        For questions about an order or its price, message
-                        Support from the order.
-                      </li>
-                    </ul>
-                  </details>
-                </section>
+              {view === "legal" && (
+                <WriterLegal onSupport={() => setSupportOpen(true)} />
               )}
             </>
           )}
@@ -546,6 +563,7 @@ function WriterMessages({
   messages: Work["messages"];
   onAnswered: () => void;
 }) {
+  const now = useOrderClock();
   const unread = new Map(
     messages.map((item) => [item.assignmentId, item.messages]),
   );
@@ -583,8 +601,13 @@ function WriterMessages({
                     {row.code} · {row.topic || assignmentTypeLabel(row.type)}
                   </Link>
                   <p className="mt-1 text-sm text-slate-700">
-                    {formatUSD(row.feeCents / 100)} ·{" "}
-                    {formatDeadlineDistance(row.turnaroundMs ?? 0)} estimated
+                    {formatUSD(row.feeCents / 100)}
+                    {row.writerDeadline && (
+                      <>
+                        {" "}
+                        · <WriterDue at={row.writerDeadline} now={now} />
+                      </>
+                    )}
                   </p>
                 </div>
                 <WriterOfferActions
@@ -784,10 +807,12 @@ function WriterShell({
   children,
   name,
   signedIn,
+  writerNumber,
 }: {
   children: ReactNode;
   name?: string;
   signedIn?: boolean;
+  writerNumber?: number | null;
 }) {
   return (
     <div className="ww-workspace">
@@ -797,9 +822,16 @@ function WriterShell({
           {signedIn && (
             <div className="flex items-center gap-3 text-sm">
               {name && (
-                <span className="hidden max-w-48 truncate font-medium text-slate-100 sm:inline">
-                  {name}
-                </span>
+                <div className="text-right text-slate-100">
+                  <p className="max-w-28 truncate font-medium sm:max-w-48">
+                    {name}
+                  </p>
+                  {writerNumber != null && (
+                    <p className="text-xs text-slate-300">
+                      Writer ID: {writerDisplayId(writerNumber)}
+                    </p>
+                  )}
+                </div>
               )}
               <SignOut />
             </div>
@@ -814,11 +846,31 @@ function WriterShell({
   );
 }
 
-function Metric({ label, value }: { label: string; value: string | number }) {
+function Metric({
+  label,
+  value,
+  positive = false,
+}: {
+  label: string;
+  value: string | number;
+  positive?: boolean;
+}) {
   return (
-    <div className="min-w-0 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+    <div
+      className={cn(
+        "min-w-0 rounded-2xl border px-4 py-3 shadow-sm",
+        positive
+          ? "border-emerald-200 bg-emerald-50"
+          : "border-slate-200 bg-white",
+      )}
+    >
       <p className="text-sm font-medium text-slate-600">{label}</p>
-      <p className="mt-1 text-xl font-bold tracking-tight tabular-nums sm:text-2xl">
+      <p
+        className={cn(
+          "mt-1 text-xl font-bold tracking-tight tabular-nums sm:text-2xl",
+          positive && "text-emerald-900",
+        )}
+      >
         {value}
       </p>
     </div>
@@ -912,9 +964,7 @@ function OrderList({
               <TableHead>
                 {view === "available" || stage === "applied"
                   ? "Estimated time"
-                  : view === "earnings"
-                    ? "Status"
-                    : "Deadline"}
+                  : "Deadline"}
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -968,14 +1018,10 @@ function OrderList({
                   {formatUSD(row.feeCents / 100)}
                 </TableCell>
                 <TableCell className="text-sm text-slate-600">
-                  {view === "earnings" && row.stage ? (
+                  {row.writerDeadline &&
+                  row.stage &&
+                  ["delivered", "approved", "closed"].includes(row.stage) ? (
                     writerOrderTabLabels[row.stage]
-                  ) : row.writerDeadline &&
-                    row.stage &&
-                    ["delivered", "approved", "closed"].includes(row.stage) ? (
-                    writerOrderTabLabels[row.stage]
-                  ) : row.stage === "offer" ? (
-                    formatDeadlineDistance(row.turnaroundMs ?? 0)
                   ) : row.writerDeadline ? (
                     <WriterDue at={row.writerDeadline} now={now} />
                   ) : (
@@ -1025,11 +1071,11 @@ function WriterDue({ at, now }: { at: string; now: number | null }) {
     <span
       className={cn(
         "font-medium",
-        remaining < 0 ? "text-red-700" : "text-emerald-800",
+        remaining <= 0 ? "text-red-700" : "text-emerald-800",
       )}
     >
-      {remaining < 0 ? "Overdue by " : "Due in "}
-      {formatDeadlineDistance(Math.abs(remaining))}
+      {remaining <= 0 ? "Overdue by " : "Due in "}
+      {formatWriterDeadlineDistance(Math.abs(remaining))}
     </span>
   );
 }

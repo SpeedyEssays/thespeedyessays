@@ -4,6 +4,7 @@ import {
   boolean,
   bytea,
   check,
+  date,
   index,
   integer,
   jsonb,
@@ -21,6 +22,7 @@ import type { OrderLanguage, OrderSoftware } from '../src/lib/order-requirements
 import type { NotificationKind } from '../src/lib/portal-notifications'
 import type { OrderRequestKind, OrderRequestStatus } from '../src/lib/order-requests'
 import type { WalletEntryKind } from '../src/lib/wallet'
+import type { WriterFinanceKind, WriterPayoutStatus } from '../src/lib/writer-finance'
 import type { WriterChannel, WriterDecision, WriterFileKind, WriterPayoutMethod, WriterRejectionReason, WriterStatus, WriterTicketCategory } from '../src/lib/writers'
 
 // Orders placed by signed-in clients. Price is recomputed on the server from
@@ -411,6 +413,8 @@ export const writerProfiles = pgTable.withRLS('writer_profiles', {
   status: text().$type<WriterStatus>().notNull().default('pending'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   phone: text(),
+  phoneCountry: text('phone_country'),
+  writerNumber: integer('writer_number').generatedAlwaysAsIdentity({ startWith: 40001 }).unique(),
   announcementsReadAt: timestamp('announcements_read_at', { withTimezone: true }),
 }, (t) => [
   check('writer_profiles_status_valid', sql`${t.status} in ('pending','active','blocked')`),
@@ -437,6 +441,7 @@ export const writerAssignments = pgTable.withRLS('writer_assignments', {
   decision: text().$type<WriterDecision>().notNull().default('accepted'),
   decidedAt: timestamp('decided_at', { withTimezone: true }),
   rejectionReason: text('rejection_reason').$type<WriterRejectionReason>(),
+  revisionStartedAt: timestamp('revision_started_at', { withTimezone: true }),
 }, (t) => [
   uniqueIndex('writer_assignments_one_live').on(t.orderId).where(sql`${t.releasedAt} is null`),
   index('writer_assignments_by_writer').on(t.writerId, t.assignedAt.desc()),
@@ -527,4 +532,34 @@ export const writerTicketMessages = pgTable.withRLS('writer_ticket_messages', {
   readAt: timestamp('read_at', { withTimezone: true }),
   removedAt: timestamp('removed_at', { withTimezone: true }),
   removedBy: text('removed_by'),
+})
+
+export const writerPayoutRequests = pgTable.withRLS('writer_payout_requests', {
+  id: uuid().primaryKey(),
+  writerId: text('writer_id').notNull().references(() => writerProfiles.userId),
+  amountCents: integer('amount_cents').notNull(),
+  openingCents: bigint('opening_cents', { mode: 'number' }).notNull(),
+  remainingCents: bigint('remaining_cents', { mode: 'number' }).notNull(),
+  method: text().$type<WriterPayoutMethod>().notNull(),
+  email: text().notNull(),
+  requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
+  expectedOn: date('expected_on', { mode: 'string' }).notNull(),
+  status: text().$type<WriterPayoutStatus>().notNull().default('requested'),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  reviewedBy: text('reviewed_by'),
+  resolution: text(),
+})
+
+export const writerFinanceEntries = pgTable.withRLS('writer_finance_entries', {
+  id: uuid().defaultRandom().primaryKey(),
+  writerId: text('writer_id').notNull().references(() => writerProfiles.userId),
+  orderId: integer('order_id').notNull(),
+  assignmentId: uuid('assignment_id').notNull(),
+  kind: text().$type<WriterFinanceKind>().notNull(),
+  cents: integer().notNull(),
+  reason: text().notNull(),
+  createdBy: text('created_by'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  statementId: uuid('statement_id').references(() => writerPayoutRequests.id),
+  reversesId: uuid('reverses_id').unique().references((): AnyPgColumn => writerFinanceEntries.id),
 })

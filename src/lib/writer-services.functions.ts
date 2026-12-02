@@ -17,6 +17,7 @@ import {
   type SessionUser,
 } from "./identity.functions";
 import { supportNameInput, supportNameRequired } from "./support-name";
+import { normalizeWriterPhone } from "./writer-phone";
 import {
   greetWriter,
   writerPayoutMethods,
@@ -28,21 +29,17 @@ export const saveWriterPhone = createServerFn({ method: "POST" })
   .middleware([requireWriter])
   .validator(
     z.object({
-      phone: z
-        .string()
-        .trim()
-        .max(40)
-        .transform((value) => value.replace(/[\s().-]/g, ""))
-        .refine(
-          (value) => value === "" || /^\+[1-9][0-9]{6,14}$/.test(value),
-          "Enter your number with + and the country code.",
-        ),
+      phone: z.string().trim().max(40),
+      country: z.string().length(2).optional(),
     }),
   )
   .handler(async ({ data, context }) => {
+    const contact = normalizeWriterPhone(data.phone, data.country);
+    if (!contact)
+      throw new Error("Enter a valid phone number for the selected country.");
     const [updated] = await getDb()
       .update(writerProfiles)
-      .set({ phone: data.phone || null })
+      .set({ phone: contact.phone, phoneCountry: contact.country })
       .where(
         and(
           eq(writerProfiles.userId, context.user.id),

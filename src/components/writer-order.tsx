@@ -1,5 +1,5 @@
 import { type FormEvent, useCallback, useRef, useState } from "react";
-import { Clock, Download, FileUp } from "lucide-react";
+import { Clock, Download, FileUp, TriangleAlert } from "lucide-react";
 import { LocalTime } from "@/components/local-time";
 import { WriterDocuments } from "@/components/writer-documents";
 import { WriterOfferActions } from "@/components/writer-offer-actions";
@@ -21,7 +21,7 @@ import {
   orderServices,
 } from "@/lib/pricing";
 import { useInboxData } from "@/lib/use-inbox-data";
-import { useOrderClock } from "@/lib/use-portal-clock";
+import { useLiveOrderClock } from "@/lib/use-portal-clock";
 import {
   applyForWriterOrder,
   finishWriterFileUpload,
@@ -30,6 +30,8 @@ import {
   startWriterFileUpload,
 } from "@/lib/writers.functions";
 import {
+  formatWriterDeadlineDistance,
+  writerLateGraceMs,
   writerFileKinds,
   writerFileLabels,
   writerOrderTabLabels,
@@ -52,7 +54,7 @@ export function WriterOrder({
     [code],
   );
   const { data, error, refresh } = useInboxData(load, 10_000);
-  const now = useOrderClock();
+  const now = useLiveOrderClock();
   const [applying, setApplying] = useState(false);
   const [problem, setProblem] = useState("");
   const [applied, setApplied] = useState(false);
@@ -109,6 +111,12 @@ export function WriterOrder({
   const isOpen =
     !stage ||
     ["applied", "offer", "active", "review", "revision"].includes(stage);
+  const late =
+    !data.submitted &&
+    (stage === "active" || stage === "revision") &&
+    remaining !== null &&
+    remaining <= 0;
+  const deadlineItem = stage === "revision" ? "revision" : "order";
   const canSubmit =
     stage === "active" || stage === "review" || stage === "revision";
   const software = brief.software
@@ -157,34 +165,50 @@ export function WriterOrder({
           <div className="rounded-xl bg-indigo-50 px-4 py-2.5">
             <dt className="flex items-center gap-1.5 text-sm font-semibold text-indigo-900">
               <Clock className="size-3.5" aria-hidden="true" />
-              {assignmentId && !isOffer ? "Deadline" : "Estimated time"}
+              {assignmentId ? "Deadline" : "Estimated time"}
             </dt>
             <dd className="mt-1 font-semibold text-indigo-950">
               {data.writerDeadline && remaining !== null && isOpen ? (
                 <span
                   className={remaining < 0 ? "text-red-800" : "text-indigo-950"}
                 >
-                  {remaining < 0 ? "Overdue by " : isOffer ? "" : "Due in "}
-                  {formatDeadlineDistance(Math.abs(remaining))}
+                  {remaining <= 0 ? "Overdue by " : "Due in "}
+                  {formatWriterDeadlineDistance(Math.abs(remaining))}
                 </span>
               ) : data.writerDeadline ? (
                 <LocalTime at={data.writerDeadline} />
               ) : (
                 formatDeadlineDistance(data.turnaroundMs ?? 0)
               )}
-              {!!data.writerDeadline &&
-                remaining !== null &&
-                isOpen &&
-                !isOffer && (
-                  <span className="mt-0.5 block text-xs font-medium text-indigo-900">
-                    <LocalTime at={data.writerDeadline} />
-                  </span>
-                )}
+              {!!data.writerDeadline && remaining !== null && isOpen && (
+                <span className="mt-0.5 block text-xs font-medium text-indigo-900">
+                  <LocalTime at={data.writerDeadline} />
+                </span>
+              )}
             </dd>
           </div>
         </dl>
       </header>
 
+      {late && (
+        <aside
+          className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950"
+          aria-label="Overdue reminder"
+        >
+          <TriangleAlert
+            className="mt-0.5 size-5 shrink-0"
+            aria-hidden="true"
+          />
+          <div>
+            <p className="font-semibold">Your {deadlineItem} is overdue.</p>
+            <p className="mt-1 text-sm leading-relaxed">
+              {remaining > -writerLateGraceMs
+                ? `Please submit the ${deadlineItem} within 20 minutes of the deadline to avoid possible penalties.`
+                : `The 20-minute grace period has ended. Please submit the ${deadlineItem} and contact Support.`}
+            </p>
+          </div>
+        </aside>
+      )}
       {assignmentId && isOffer && (
         <section
           className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-5"

@@ -33,6 +33,7 @@ import {
 import { requireAdmin, requireUser, requireWriter } from "./identity.functions";
 import { orderCode, orderFileAccept } from "./orders";
 import { supportNameInput, supportNameRequired } from "./support-name";
+import { writerBalance } from "./writer-finance.server";
 import {
   assignedWriterDeadline,
   greetWriter,
@@ -92,6 +93,8 @@ export const getWriterWorkspace = createServerFn({ method: "GET" })
       name: profile?.name ?? context.user.name ?? "Writer",
       email: context.user.email,
       phone: profile?.phone ?? "",
+      phoneCountry: profile?.phoneCountry ?? null,
+      writerNumber: profile?.writerNumber ?? null,
       status: profile?.status ?? ("pending" as const),
     };
     if (account.status !== "active") return { account, work: null };
@@ -100,114 +103,119 @@ export const getWriterWorkspace = createServerFn({ method: "GET" })
     const now = new Date();
     const writerId = context.user.id;
     const available = marketOrderFilter(db, now);
-    const [market, applied, jobs, [totals], messages, feedback, announcements] =
-      await Promise.all([
-        db
-          .select({ ...writerOrderSummaryFields, postedAt: orders.createdAt })
-          .from(orders)
-          .where(available)
-          .orderBy(desc(orders.createdAt), desc(orders.id)),
-        db
-          .select({ order: writerOrderSummaryFields })
-          .from(writerApplications)
-          .innerJoin(orders, eq(orders.id, writerApplications.orderId))
-          .where(and(eq(writerApplications.writerId, writerId), available))
-          .orderBy(desc(writerApplications.appliedAt)),
-        db
-          .select({
-            order: writerOrderSummaryFields,
-            assignment: writerAssignments,
-            submitted: exists(
-              db
-                .select({ id: writerFiles.id })
-                .from(writerFiles)
-                .where(
-                  and(
-                    eq(writerFiles.assignmentId, writerAssignments.id),
-                    eq(writerFiles.kind, "final"),
-                  ),
+    const [
+      market,
+      applied,
+      jobs,
+      [totals],
+      messages,
+      feedback,
+      announcements,
+      balanceCents,
+    ] = await Promise.all([
+      db
+        .select({ ...writerOrderSummaryFields, postedAt: orders.createdAt })
+        .from(orders)
+        .where(available)
+        .orderBy(desc(orders.createdAt), desc(orders.id)),
+      db
+        .select({ order: writerOrderSummaryFields })
+        .from(writerApplications)
+        .innerJoin(orders, eq(orders.id, writerApplications.orderId))
+        .where(and(eq(writerApplications.writerId, writerId), available))
+        .orderBy(desc(writerApplications.appliedAt)),
+      db
+        .select({
+          order: writerOrderSummaryFields,
+          assignment: writerAssignments,
+          submitted: exists(
+            db
+              .select({ id: writerFiles.id })
+              .from(writerFiles)
+              .where(
+                and(
+                  eq(writerFiles.assignmentId, writerAssignments.id),
+                  eq(writerFiles.kind, "final"),
                 ),
-            ),
-          })
-          .from(writerAssignments)
-          .innerJoin(orders, eq(orders.id, writerAssignments.orderId))
-          .where(eq(writerAssignments.writerId, writerId))
-          .orderBy(desc(writerAssignments.assignedAt)),
-        db
-          .select({
-            approved: sql<number>`coalesce(sum(case when ${orders.status} = 'approved' then ${writerAssignments.feeCents} else 0 end), 0)::float8`,
-            delivered: sql<number>`coalesce(sum(case when ${orders.status} = 'completed' then ${writerAssignments.feeCents} else 0 end), 0)::float8`,
-          })
-          .from(writerAssignments)
-          .innerJoin(orders, eq(orders.id, writerAssignments.orderId))
-          .where(
-            and(
-              eq(writerAssignments.writerId, writerId),
-              isNull(writerAssignments.releasedAt),
-              eq(writerAssignments.decision, "accepted"),
-            ),
+              ),
           ),
-        db
-          .select({
-            assignmentId: writerMessages.assignmentId,
-            messages: count(),
-          })
-          .from(writerMessages)
-          .innerJoin(
-            writerAssignments,
-            eq(writerAssignments.id, writerMessages.assignmentId),
-          )
-          .innerJoin(orders, eq(orders.id, writerAssignments.orderId))
-          .where(
-            and(
-              eq(writerAssignments.writerId, writerId),
-              isNull(writerAssignments.releasedAt),
-              isNull(writerMessages.readAt),
-              isNull(writerMessages.removedAt),
-              ne(orders.status, "cancelled"),
-              ne(writerMessages.sender, "writer"),
-            ),
-          )
-          .groupBy(writerMessages.assignmentId),
-        db
-          .select({
-            orderId: orders.id,
-            topic: orders.topic,
-            rating: orderFeedback.rating,
-            comment: orderFeedback.comment,
-            at: orderFeedback.updatedAt,
-          })
-          .from(orderFeedback)
-          .innerJoin(orders, eq(orders.id, orderFeedback.orderId))
-          .innerJoin(
-            writerAssignments,
-            eq(writerAssignments.orderId, orders.id),
-          )
-          .where(
-            and(
-              eq(writerAssignments.writerId, writerId),
-              isNull(writerAssignments.releasedAt),
-              eq(writerAssignments.decision, "accepted"),
-            ),
-          )
-          .orderBy(
-            desc(
-              sql`coalesce(${orders.approvedAt}, ${orders.deliveredAt}, ${orderFeedback.createdAt})`,
-            ),
-            desc(orders.id),
-          )
-          .limit(100),
-        db
-          .select({
-            id: writerAnnouncements.id,
-            title: writerAnnouncements.title,
-            body: writerAnnouncements.body,
-            at: writerAnnouncements.createdAt,
-          })
-          .from(writerAnnouncements)
-          .orderBy(desc(writerAnnouncements.createdAt))
-          .limit(60),
-      ]);
+        })
+        .from(writerAssignments)
+        .innerJoin(orders, eq(orders.id, writerAssignments.orderId))
+        .where(eq(writerAssignments.writerId, writerId))
+        .orderBy(desc(writerAssignments.assignedAt)),
+      db
+        .select({
+          delivered: sql<number>`coalesce(sum(case when ${orders.status} = 'completed' then ${writerAssignments.feeCents} else 0 end), 0)::float8`,
+        })
+        .from(writerAssignments)
+        .innerJoin(orders, eq(orders.id, writerAssignments.orderId))
+        .where(
+          and(
+            eq(writerAssignments.writerId, writerId),
+            isNull(writerAssignments.releasedAt),
+            eq(writerAssignments.decision, "accepted"),
+          ),
+        ),
+      db
+        .select({
+          assignmentId: writerMessages.assignmentId,
+          messages: count(),
+        })
+        .from(writerMessages)
+        .innerJoin(
+          writerAssignments,
+          eq(writerAssignments.id, writerMessages.assignmentId),
+        )
+        .innerJoin(orders, eq(orders.id, writerAssignments.orderId))
+        .where(
+          and(
+            eq(writerAssignments.writerId, writerId),
+            isNull(writerAssignments.releasedAt),
+            isNull(writerMessages.readAt),
+            isNull(writerMessages.removedAt),
+            ne(orders.status, "cancelled"),
+            ne(writerMessages.sender, "writer"),
+          ),
+        )
+        .groupBy(writerMessages.assignmentId),
+      db
+        .select({
+          orderId: orders.id,
+          topic: orders.topic,
+          rating: orderFeedback.rating,
+          comment: orderFeedback.comment,
+          at: orderFeedback.updatedAt,
+        })
+        .from(orderFeedback)
+        .innerJoin(orders, eq(orders.id, orderFeedback.orderId))
+        .innerJoin(writerAssignments, eq(writerAssignments.orderId, orders.id))
+        .where(
+          and(
+            eq(writerAssignments.writerId, writerId),
+            isNull(writerAssignments.releasedAt),
+            eq(writerAssignments.decision, "accepted"),
+          ),
+        )
+        .orderBy(
+          desc(
+            sql`coalesce(${orders.approvedAt}, ${orders.deliveredAt}, ${orderFeedback.createdAt})`,
+          ),
+          desc(orders.id),
+        )
+        .limit(100),
+      db
+        .select({
+          id: writerAnnouncements.id,
+          title: writerAnnouncements.title,
+          body: writerAnnouncements.body,
+          at: writerAnnouncements.createdAt,
+        })
+        .from(writerAnnouncements)
+        .orderBy(desc(writerAnnouncements.createdAt))
+        .limit(60),
+      writerBalance(db, writerId),
+    ]);
     return {
       account,
       work: {
@@ -219,7 +227,7 @@ export const getWriterWorkspace = createServerFn({ method: "GET" })
         assigned: jobs.map(({ order, assignment, submitted }) =>
           writerOrderSummary(order, now, assignment, Boolean(submitted)),
         ),
-        approvedCents: totals?.approved ?? 0,
+        balanceCents,
         deliveredCents: totals?.delivered ?? 0,
         messages,
         unread: messages.reduce((total, item) => total + item.messages, 0),
@@ -275,14 +283,19 @@ export const getWriterWorkOrder = createServerFn({ method: "GET" })
           ? readCustomerPresence(order.userId)
           : null,
       ]);
+    const revisionStart =
+      order.status === "revision"
+        ? (assignment?.revisionStartedAt?.toISOString() ??
+          order.updatedAt.toISOString())
+        : null;
+    const submitted = documents.some(
+      (file) =>
+        file.kind === "final" && (!revisionStart || file.at >= revisionStart),
+    );
     return {
-      ...writerOrderSummary(
-        order,
-        now,
-        assignment ?? undefined,
-        documents.some((file) => file.kind === "final"),
-      ),
+      ...writerOrderSummary(order, now, assignment ?? undefined, submitted),
       applied: applied.length > 0,
+      submitted,
       lastCustomerSeen: customerSeen?.lastSeenAt ?? null,
       brief: {
         level: order.level,
@@ -352,6 +365,7 @@ export const assignWriterOrder = createServerFn({ method: "POST" })
           dueAt: assignedWriterDeadline(customerDeadline(order), now),
           assignedAt: now,
           decision: "offered",
+          revisionStartedAt: order.status === "revision" ? now : null,
         })
         .returning();
       return { assignmentId: assignment.id };
@@ -387,9 +401,12 @@ export const respondToWriterOffer = createServerFn({ method: "POST" })
       if (assignment.releasedAt || assignment.decision !== "offered")
         throw new Error("This offer has already been answered or withdrawn.");
       const now = new Date();
-      if (data.decision === "accepted" && !availableWriterOrder(order, now))
+      if (
+        data.decision === "accepted" &&
+        (!availableWriterOrder(order, now) || assignment.dueAt <= now)
+      )
         throw new Error(
-          "This order’s deadline or status has changed. Contact Support to confirm availability.",
+          "This offer’s deadline has passed or the order has changed. Contact Support about a new deadline.",
         );
 
       await tx
@@ -405,7 +422,6 @@ export const respondToWriterOffer = createServerFn({ method: "POST" })
             : {
                 decision: "accepted",
                 decidedAt: now,
-                dueAt: assignedWriterDeadline(customerDeadline(order), now),
               },
         )
         .where(eq(writerAssignments.id, assignment.id));
@@ -914,11 +930,12 @@ export const listStaffWriters = createServerFn({ method: "GET" })
         db.execute<{
           id: string;
           name: string;
+          writerNumber: number;
           email: string;
           status: (typeof writerStatuses)[number];
           verified: boolean;
         }>(sql`
-        select w.user_id as id, w.name, a.email, w.status, a.email_confirmed_at is not null as verified
+        select w.user_id as id, w.name, w.writer_number as "writerNumber", a.email, w.status, a.email_confirmed_at is not null as verified
         from public.writer_profiles w join auth.users a on a.id::text = w.user_id
         where a.deleted_at is null and a.raw_app_meta_data->'roles' ? 'writer'
         order by case w.status when 'pending' then 0 when 'active' then 1 else 2 end, w.created_at desc`),

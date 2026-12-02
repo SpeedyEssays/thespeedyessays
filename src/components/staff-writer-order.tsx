@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { ArrowDownToLine, UsersRound } from "lucide-react";
 import { LocalTime } from "@/components/local-time";
+import { StaffWriterAdjustments } from "@/components/staff-writer-finance";
 import { WriterChat } from "@/components/writer-chat";
 import { WriterDocuments } from "@/components/writer-documents";
 import { Badge } from "@/components/ui/badge";
@@ -394,6 +395,7 @@ export function StaffWriterOrder({
             ))}
           </>
         ))}
+      {data && <StaffWriterAdjustments key={code} code={code} />}
       {!!data?.rejections.length && (
         <div className="space-y-2">
           <h4 className="text-sm font-semibold">Declined offers</h4>

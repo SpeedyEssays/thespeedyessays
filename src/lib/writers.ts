@@ -1,3 +1,5 @@
+import { formatDeadlineDistance } from "./order-deadline";
+
 export const writerRegistrationPortal = "writerswave";
 export const writerStatuses = ["pending", "active", "blocked"] as const;
 export type WriterStatus = (typeof writerStatuses)[number];
@@ -119,4 +121,17 @@ export function writerOrderTab(
   if (orderStatus === "completed") return "delivered";
   if (orderStatus === "revision") return "revision";
   return submitted ? "review" : "active";
+}
+
+export const writerLateGraceMs = 20 * 60_000;
+
+export function formatWriterDeadlineDistance(milliseconds: number) {
+  if (milliseconds >= 3_600_000) return formatDeadlineDistance(milliseconds);
+  const seconds = Math.floor(milliseconds / 1000);
+  const minutes = Math.floor(seconds / 60);
+  return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
+}
+
+export function writerDisplayId(number: number) {
+  return `WW-${number}`;
 }

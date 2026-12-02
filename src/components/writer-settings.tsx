@@ -1,4 +1,10 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
+import {
+  getCountries,
+  getCountryCallingCode,
+  parsePhoneNumberFromString,
+  type CountryCode,
+} from "libphonenumber-js/min";
 import { CircleCheck, LockKeyhole, Mail, Phone } from "lucide-react";
 import { toast } from "sonner";
 import { LocalTime } from "@/components/local-time";
@@ -6,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { auth } from "@/lib/supabase-account";
+import { normalizeWriterPhone } from "@/lib/writer-phone";
 import { useInboxData } from "@/lib/use-inbox-data";
 import {
   getWriterPayout,
@@ -13,6 +20,7 @@ import {
   submitWriterPayout,
 } from "@/lib/writer-services.functions";
 import {
+  writerDisplayId,
   writerPayoutLabels,
   writerPayoutMethods,
   type WriterPayoutMethod,
@@ -161,13 +169,36 @@ export function WriterAccounts({ onSupport }: { onSupport: () => void }) {
   );
 }
 
+const countryNames = new Intl.DisplayNames(["en"], { type: "region" });
+const writerCountries = getCountries()
+  .map((country) => ({
+    country,
+    name: countryNames.of(country) ?? country,
+    callingCode: getCountryCallingCode(country),
+    flag: String.fromCodePoint(
+      ...Array.from(country, (letter) => 127397 + letter.charCodeAt(0)),
+    ),
+  }))
+  .sort((left, right) => left.name.localeCompare(right.name, "en"));
+
 export function WriterProfile({
   account,
   onChange,
 }: {
-  account: { name: string; email?: string | null; phone: string };
+  account: {
+    name: string;
+    email?: string | null;
+    phone: string;
+    phoneCountry: string | null;
+    writerNumber: number | null;
+  };
   onChange: () => void;
 }) {
+  const phoneId = useId();
+  const parsedPhone = parsePhoneNumberFromString(account.phone);
+  const [country, setCountry] = useState(
+    account.phoneCountry ?? parsedPhone?.country ?? "",
+  );
   const [savingPhone, setSavingPhone] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
   const [phoneProblem, setPhoneProblem] = useState("");
@@ -176,15 +207,14 @@ export function WriterProfile({
   async function savePhone(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const phone = String(new FormData(event.currentTarget).get("phone") ?? "");
-    const normalized = phone.trim().replace(/[\s().-]/g, "");
-    if (normalized && !/^\+[1-9][0-9]{6,14}$/.test(normalized)) {
-      setPhoneProblem("Enter your number with + and the country code.");
+    if (!normalizeWriterPhone(phone, country || undefined)) {
+      setPhoneProblem("Enter a valid number for the selected country.");
       return;
     }
     setPhoneProblem("");
     setSavingPhone(true);
     try {
-      await saveWriterPhone({ data: { phone } });
+      await saveWriterPhone({ data: { phone, country: country || undefined } });
       toast.success("Phone number saved.");
       onChange();
     } catch {
@@ -235,6 +265,12 @@ export function WriterProfile({
           <h2 className="font-sans text-lg font-bold">Contact details</h2>
           <div className="space-y-1 rounded-xl bg-slate-50 p-3">
             <p className="font-semibold">{account.name}</p>
+            {account.writerNumber !== null && (
+              <p className="text-sm text-slate-700">
+                Writer ID:{" "}
+                <strong>{writerDisplayId(account.writerNumber)}</strong>
+              </p>
+            )}
             {account.email && (
               <p className="flex items-center gap-2 text-sm text-slate-700">
                 <Mail className="size-4 shrink-0" aria-hidden="true" />
@@ -243,21 +279,48 @@ export function WriterProfile({
             )}
           </div>
           <label className="grid gap-1.5 text-sm font-semibold">
-            <span className="flex items-center gap-2">
+            Country or region
+            <select
+              value={country}
+              autoComplete="country"
+              className="ww-country-select h-9 max-w-full min-w-0 truncate rounded-md border bg-white px-2 font-normal"
+              onChange={(event) =>
+                setCountry(event.target.value as CountryCode)
+              }
+            >
+              <option value="">Choose a country or region</option>
+              {writerCountries.map((option) => (
+                <option key={option.country} value={option.country}>
+                  {option.flag} {option.name} (+{option.callingCode})
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="grid gap-1.5 text-sm font-semibold">
+            <label htmlFor={phoneId} className="flex items-center gap-2">
               <Phone className="size-4" aria-hidden="true" /> Phone number
-            </span>
+            </label>
             <Input
+              id={phoneId}
+              aria-describedby={phoneId + "-hint"}
               name="phone"
               type="tel"
-              defaultValue={account.phone}
-              placeholder="+254 712 345 678"
+              defaultValue={parsedPhone?.nationalNumber ?? account.phone}
+              placeholder={
+                country ? "Enter your local number" : "+254 712 345 678"
+              }
               autoComplete="tel"
               maxLength={40}
             />
-            <span className="text-xs font-normal text-slate-600">
-              Include + and your country code.
+            <span
+              id={phoneId + "-hint"}
+              className="text-xs font-normal text-slate-600"
+            >
+              {country
+                ? "Enter your local number or the full international number."
+                : "Choose your country or enter the full number with +."}
             </span>
-          </label>
+          </div>
           {phoneProblem && (
             <p role="alert" className="text-sm text-red-700">
               {phoneProblem}

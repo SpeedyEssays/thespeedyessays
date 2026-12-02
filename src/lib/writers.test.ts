@@ -48,7 +48,7 @@ describe("WritersWave order projection", () => {
     expect(offer).not.toHaveProperty("priceCents");
     expect(offer).not.toHaveProperty("dueAt");
 
-    const assigned = writerOrderSummary({ ...order, priceCents: 20_000 }, now, {
+    const assignment = {
       id: "assignment",
       orderId: order.id,
       writerId: "writer",
@@ -57,10 +57,23 @@ describe("WritersWave order projection", () => {
       dueAt: assignedWriterDeadline(customerDueAt, now),
       assignedAt: now,
       releasedAt: null,
-      decision: "accepted",
+      decision: "accepted" as const,
       decidedAt: null,
       rejectionReason: null,
-    });
+      revisionStartedAt: null,
+    };
+    const assigned = writerOrderSummary(
+      { ...order, priceCents: 20_000 },
+      now,
+      assignment,
+    );
+    const pending = writerOrderSummary(
+      order,
+      new Date(now.getTime() + 60_000),
+      { ...assignment, decision: "offered" },
+    );
+    expect(pending.writerDeadline).toBe(assigned.writerDeadline);
+    expect(pending.stage).toBe("offer");
     expect(assigned).toMatchObject({
       stage: "active",
       feeCents: 2_001,
