@@ -219,11 +219,22 @@ const ticketView = {
   updatedAt: writerSupportTickets.updatedAt,
 };
 
-function ticketUnread(other: "staff" | "writer") {
-  return sql<number>`(select count(*)::integer from ${writerTicketMessages}
-    where ${writerTicketMessages.ticketId} = ${writerSupportTickets.id}
-      and ${writerTicketMessages.sender} = ${other}
-      and ${writerTicketMessages.readAt} is null and ${writerTicketMessages.removedAt} is null)`;
+function ticketUnread(db: WriterDb, other: "staff" | "writer") {
+  return db
+    .select({
+      ticketId: writerTicketMessages.ticketId,
+      count: sql<number>`count(*)::integer`.as("count"),
+    })
+    .from(writerTicketMessages)
+    .where(
+      and(
+        eq(writerTicketMessages.sender, other),
+        isNull(writerTicketMessages.readAt),
+        isNull(writerTicketMessages.removedAt),
+      ),
+    )
+    .groupBy(writerTicketMessages.ticketId)
+    .as("unread_ticket_messages");
 }
 
 async function ticketAccess(
@@ -257,9 +268,14 @@ export const listWriterTickets = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const db = getDb();
     await ensureActiveWriter(db, context.user.id);
+    const unread = ticketUnread(db, "staff");
     const tickets = await db
-      .select({ ...ticketView, unread: ticketUnread("staff") })
+      .select({
+        ...ticketView,
+        unread: sql<number>`coalesce(${unread.count}, 0)`,
+      })
       .from(writerSupportTickets)
+      .leftJoin(unread, eq(unread.ticketId, writerSupportTickets.id))
       .where(eq(writerSupportTickets.writerId, context.user.id))
       .orderBy(
         desc(writerSupportTickets.updatedAt),
@@ -274,13 +290,16 @@ export const listWriterTickets = createServerFn({ method: "GET" })
 export const listWriterTicketsForStaff = createServerFn({ method: "GET" })
   .middleware([requireAdmin])
   .handler(async () => {
-    const tickets = await getDb()
+    const db = getDb();
+    const unread = ticketUnread(db, "writer");
+    const tickets = await db
       .select({
         ...ticketView,
-        unread: ticketUnread("writer"),
+        unread: sql<number>`coalesce(${unread.count}, 0)`,
         writer: writerProfiles.name,
       })
       .from(writerSupportTickets)
+      .leftJoin(unread, eq(unread.ticketId, writerSupportTickets.id))
       .innerJoin(
         writerProfiles,
         eq(writerProfiles.userId, writerSupportTickets.writerId),

@@ -11,6 +11,7 @@
 .ww-auth {
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
   min-height: 100svh;
   background: #faf9fd;
 }
@@ -293,13 +294,12 @@
 
 @media (max-width: 740px) {
   .ww-auth {
-    display: block;
+    grid-template-columns: minmax(0, 1fr);
   }
   .ww-auth-scene {
     display: none;
   }
   .ww-auth-content {
-    min-height: 100svh;
     align-content: start;
     padding: 1.4rem 1rem 2rem;
     background:
