@@ -7,6 +7,7 @@ import {
   getCustomerWriterChat,
   getWriterThread,
   markWriterThreadRead,
+  removeWriterSupportReply,
   sendWriterMessage,
 } from "@/lib/writers.functions";
 import { useInboxData } from "@/lib/use-inbox-data";
@@ -47,6 +48,13 @@ export function WriterChat({
       load={load}
       send={send}
       ownSender={sender}
+      writerConversation={channel === "team"}
+      removeReply={
+        sender === "staff" && channel === "team"
+          ? (messageId) =>
+              removeWriterSupportReply({ data: { assignmentId, messageId } })
+          : undefined
+      }
       otherLabel={
         sender === "writer"
           ? channel === "team"

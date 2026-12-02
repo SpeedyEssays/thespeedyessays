@@ -20,7 +20,7 @@ import {
 } from "@/lib/supabase-account";
 import { writerRegistrationPortal } from "@/lib/writers";
 import { getWriterAccess } from "./access.functions";
-import { WriterBrand } from "./brand";
+import { WriterBrand, WriterCopyright } from "./brand";
 
 type Mode = "login" | "signup" | "forgot" | "resend";
 type Verification = { type: AccountEmailLinkType } | { userId: string };
@@ -392,6 +392,7 @@ export function WriterAuth({ mode, initial }: { mode: Mode; initial: Access }) {
           )}
         </div>
       </section>
+      <WriterCopyright />
     </main>
   );
 }

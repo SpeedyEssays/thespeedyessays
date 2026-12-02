@@ -1,6 +1,62 @@
 export const writerRegistrationPortal = "writerswave";
 export const writerStatuses = ["pending", "active", "blocked"] as const;
 export type WriterStatus = (typeof writerStatuses)[number];
+export type WriterDecision = "offered" | "accepted" | "rejected";
+
+export const writerRejectionReasons = [
+  "complexity",
+  "deadline",
+  "other",
+] as const;
+export type WriterRejectionReason = (typeof writerRejectionReasons)[number];
+export const writerRejectionLabels: Record<WriterRejectionReason, string> = {
+  complexity: "Order is too complex",
+  deadline: "Deadline is too short",
+  other: "Other reason",
+};
+
+export const writerPayoutMethods = ["payoneer", "paypal"] as const;
+export type WriterPayoutMethod = (typeof writerPayoutMethods)[number];
+export const writerPayoutLabels: Record<WriterPayoutMethod, string> = {
+  payoneer: "Payoneer",
+  paypal: "PayPal",
+};
+
+export const writerTicketCategories = [
+  "payout",
+  "order",
+  "account",
+  "other",
+] as const;
+export type WriterTicketCategory = (typeof writerTicketCategories)[number];
+export const writerTicketLabels: Record<WriterTicketCategory, string> = {
+  payout: "Payout details",
+  order: "Order concern",
+  account: "Account help",
+  other: "Other",
+};
+
+export function writerRating30(ratings: readonly number[]) {
+  const recent = ratings.slice(0, 30);
+  return {
+    count: recent.length,
+    average: recent.length
+      ? recent.reduce((sum, rating) => sum + rating, 0) / recent.length
+      : null,
+  };
+}
+
+export const writerGreeting = "Dear Writer,";
+
+export function withoutWriterGreeting(body: string) {
+  return body
+    .trim()
+    .replace(/^(?:dear[ \t]+writer[ \t]*(?:[,:]|(?=\r?\n|$))\s*)+/i, "");
+}
+
+export function greetWriter(body: string) {
+  return writerGreeting + "\n\n" + withoutWriterGreeting(body);
+}
 
 export const writerFileKinds = ["draft", "final", "material"] as const;
 export type WriterFileKind = (typeof writerFileKinds)[number];
@@ -24,6 +80,7 @@ export const openWriterOrderStatuses = [
 
 export const writerOrderTabLabels = {
   applied: "Applied",
+  offer: "Awaiting confirmation",
   active: "In progress",
   revision: "On revision",
   review: "In staff review",
@@ -51,8 +108,13 @@ export function writerOrderTab(
   orderStatus: string,
   released: boolean,
   submitted: boolean,
+  decision: WriterDecision = "accepted",
 ): WriterOrderTab {
-  if (released || orderStatus === "cancelled") return "closed";
+  if (released || orderStatus === "cancelled" || decision === "rejected")
+    return "closed";
+  if (decision === "offered" && openWriterOrderStatuses.includes(orderStatus))
+    return "offer";
+  if (decision === "offered") return "closed";
   if (orderStatus === "approved") return "approved";
   if (orderStatus === "completed") return "delivered";
   if (orderStatus === "revision") return "revision";

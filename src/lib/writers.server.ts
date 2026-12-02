@@ -11,6 +11,7 @@ import {
 import type { SessionUser } from "./session.server";
 import { orderCode, orderIdFromCode } from "./orders";
 import {
+  assignedWriterDeadline,
   openWriterOrderStatuses,
   writerFeeCents,
   writerOrderTab,
@@ -124,6 +125,8 @@ export async function requireWriterAssignment(
   if (record.assignment.writerId !== writerId || record.assignment.releasedAt)
     throw new Error("This assignment is unavailable.");
   await ensureActiveWriter(db, writerId, write);
+  if (record.assignment.decision !== "accepted")
+    throw new Error("Confirm this assignment before submitting work.");
   if (write && !writableWriterOrder(record.order.status))
     throw new Error("This assignment is closed to submissions.");
   return record;
@@ -162,6 +165,7 @@ export function writerOrderSummary(
   assignment?: Assignment,
   submitted = false,
 ) {
+  const offered = assignment?.decision === "offered";
   return {
     code: orderCode(order.id),
     topic: order.topic,
@@ -171,21 +175,29 @@ export function writerOrderSummary(
     wordCount: order.wordCount,
     slideCount: order.slideCount,
     feeCents: assignment?.feeCents ?? writerFeeCents(order.priceCents),
-    turnaroundMs: assignment
-      ? null
-      : writerTurnaroundMs(customerDeadline(order), now),
+    turnaroundMs:
+      assignment && !offered
+        ? null
+        : writerTurnaroundMs(customerDeadline(order), now),
     assignmentId: assignment?.id ?? null,
     stage: assignment
-      ? writerOrderTab(order.status, Boolean(assignment.releasedAt), submitted)
+      ? writerOrderTab(
+          order.status,
+          Boolean(assignment.releasedAt),
+          submitted,
+          assignment.decision,
+        )
       : null,
-    writerDeadline: assignment
-      ? new Date(
-          Math.min(
-            assignment.dueAt.getTime(),
-            customerDeadline(order).getTime(),
-          ),
-        ).toISOString()
-      : null,
+    writerDeadline: offered
+      ? assignedWriterDeadline(customerDeadline(order), now).toISOString()
+      : assignment
+        ? new Date(
+            Math.min(
+              assignment.dueAt.getTime(),
+              customerDeadline(order).getTime(),
+            ),
+          ).toISOString()
+        : null,
     assignedAt: assignment?.assignedAt.toISOString() ?? null,
   };
 }
@@ -276,11 +288,13 @@ export async function writerThreadAccess(
 ) {
   const { order, assignment } = await findWriterAssignment(db, id, lock);
   const live = !assignment.releasedAt && order.status !== "cancelled";
+  const accepted = assignment.decision === "accepted";
   if (
     user.isWriter &&
     !user.isAdmin &&
     assignment.writerId === user.id &&
-    live
+    live &&
+    (channel === "team" || accepted)
   ) {
     await ensureActiveWriter(db, user.id, lock);
     return { sender: "writer" as const, writable: true, readReceipt: true };
@@ -295,7 +309,8 @@ export async function writerThreadAccess(
     !user.isWriter &&
     !user.isAdmin &&
     order.userId === user.id &&
-    channel === "client"
+    channel === "client" &&
+    accepted
   ) {
     const [writer] = await db
       .select({ status: writerProfiles.status })

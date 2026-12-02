@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { writerOrderSummary } from "./writers.server";
 import {
   assignedWriterDeadline,
+  greetWriter,
   writerFeeCents,
+  writerRating30,
   writerOrderTab,
   writerTurnaroundMs,
 } from "./writers";
@@ -55,6 +57,9 @@ describe("WritersWave order projection", () => {
       dueAt: assignedWriterDeadline(customerDueAt, now),
       assignedAt: now,
       releasedAt: null,
+      decision: "accepted",
+      decidedAt: null,
+      rejectionReason: null,
     });
     expect(assigned).toMatchObject({
       stage: "active",
@@ -65,10 +70,37 @@ describe("WritersWave order projection", () => {
   });
 
   it("distinguishes submitted files, client deliveries, revisions, and removed assignments", () => {
+    expect(writerOrderTab("in-progress", false, false, "offered")).toBe(
+      "offer",
+    );
+    expect(writerOrderTab("in-progress", true, false, "rejected")).toBe(
+      "closed",
+    );
     expect(writerOrderTab("in-progress", false, true)).toBe("review");
     expect(writerOrderTab("revision", false, true)).toBe("revision");
     expect(writerOrderTab("completed", false, true)).toBe("delivered");
     expect(writerOrderTab("approved", false, true)).toBe("approved");
     expect(writerOrderTab("approved", true, true)).toBe("closed");
+  });
+});
+
+describe("WritersWave feedback and messages", () => {
+  it("averages only the 30 most recent rated orders and keeps zero ratings", () => {
+    expect(writerRating30([])).toEqual({ count: 0, average: null });
+    expect(writerRating30([5])).toEqual({ count: 1, average: 5 });
+    expect(writerRating30([1, 5])).toEqual({ count: 2, average: 3 });
+    expect(writerRating30([...Array<number>(29).fill(5), 0, 1])).toEqual({
+      count: 30,
+      average: 145 / 30,
+    });
+  });
+
+  it("adds a single Dear Writer greeting to Support replies", () => {
+    expect(greetWriter("The new deadline is tomorrow.")).toBe(
+      "Dear Writer,\n\nThe new deadline is tomorrow.",
+    );
+    expect(
+      greetWriter("dear writer,\nDear Writer,\nPlease check your assignment."),
+    ).toBe("Dear Writer,\n\nPlease check your assignment.");
   });
 });

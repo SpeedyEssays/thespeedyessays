@@ -52,7 +52,7 @@
 }
 
 .ww-auth-scene .ww-brand-wave,
-.ww-workspace header .ww-brand-wave {
+.ww-workspace > header .ww-brand-wave {
   color: var(--ww-accent);
 }
 .ww-mobile-brand .ww-brand-wave {
@@ -252,13 +252,39 @@
 
 .ww-workspace {
   min-height: 100svh;
-  background: #f3f3f9;
+  display: flex;
+  flex-direction: column;
+  color: #172342;
+  background: #f5f6fb;
 }
-.ww-workspace header {
+.ww-workspace > main {
+  flex: 1;
+  width: 100%;
+}
+.ww-copyright {
+  padding: 1.25rem 1rem;
+  border-top: 1px solid #e2e5ee;
+  color: #53627c;
+  background: #fff;
+  text-align: center;
+  font-size: 0.75rem;
+}
+.ww-auth > .ww-copyright {
+  grid-column: 1 / -1;
+}
+.ww-workspace .ww-cover {
   background:
-    linear-gradient(90deg, #111b31 8%, #131e34dd 53%, #131e34a8 100%),
-    url("./assets/writing-studio.webp") right 58% / cover no-repeat #111b31;
+    linear-gradient(90deg, #131d36 0%, #182543 53%, #293658a0 100%),
+    url("./assets/writing-studio.webp") right 55% / cover no-repeat #131d36;
+}
+.ww-workspace > header {
+  background: #151f37;
   color: white;
+}
+@media (max-width: 640px) {
+  .ww-workspace > .ww-copyright {
+    padding-bottom: 4.5rem;
+  }
 }
 .ww-workspace .ww-workspace-title {
   font-family: "Fraunces", Georgia, serif;

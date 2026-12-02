@@ -7,6 +7,7 @@ import type { ChatAttachment, ChatAttachmentDraft } from '@/lib/chat-message'
 import type { ChatTypingTarget } from '@/lib/chat.functions'
 import { checkOrderFile, formatBytes, orderFileAccept } from '@/lib/orders'
 import { useChatTyping } from '@/lib/use-chat-typing'
+import { withoutWriterGreeting, writerGreeting } from '@/lib/writers'
 import { MessageTime } from './local-time'
 import { RemoveFromPortal } from './remove-from-portal'
 import { StaffAvatar } from './staff-avatar'
@@ -49,6 +50,7 @@ export function ChatThread({
   replyNotice,
   typingTarget,
   canAttach = false,
+  writerConversation = false,
 }: {
   load?: () => Promise<ChatMessage[]>
   feed?: { messages: ChatMessage[] | null; error: boolean; refresh: () => void }
@@ -64,15 +66,19 @@ export function ChatThread({
   replyNotice?: string
   typingTarget?: ChatTypingTarget
   canAttach?: boolean
+  writerConversation?: boolean
 }) {
-  const composingAsSupport = ownSender === 'agent' || ownSender === 'support'
+  const supportSender = writerConversation ? 'staff' : 'support'
+  const composingAsSupport = ownSender === 'agent' || ownSender === supportSender
+  const greeting = writerConversation ? writerGreeting : customerGreeting
+  const withoutGreeting = writerConversation ? withoutWriterGreeting : withoutCustomerGreeting
   const [loadedMessages, setMessages] = useState<ChatMessage[] | null>(null)
   const messages = feed ? feed.messages : loadedMessages
   const refreshFeed = feed?.refresh
   const [body, setBody] = useState('')
   const [attachment, setAttachment] = useState<ChatAttachmentDraft | null>(null)
   const [attachmentError, setAttachmentError] = useState('')
-  const draft = composingAsSupport ? withoutCustomerGreeting(body) : body.trim()
+  const draft = composingAsSupport ? withoutGreeting(body) : body.trim()
   const [pending, setPending] = useState(false)
   const [sendError, setSendError] = useState(false)
   const [pollError, setLoadError] = useState(false)
@@ -202,7 +208,7 @@ export function ChatThread({
         <ol className="space-y-3">
           {messages?.map((message) => {
             const ownMessage = message.sender === ownSender
-            const fromSupport = message.sender === 'agent' || message.sender === 'support'
+            const fromSupport = message.sender === 'agent' || message.sender === supportSender
             const label = message.fileUploaded ? 'File upload' : fromSupport
               ? supportSenderLabel(message.supportName) : ownMessage ? ownLabel : (senderLabels?.[message.sender] ?? otherLabel)
             return (
@@ -219,14 +225,14 @@ export function ChatThread({
                   </div>
                   <MessageTime at={message.at} />
                 </div>
-                {fromSupport && <p className="mb-2 text-sm">{customerGreeting}</p>}
+                {fromSupport && <p className="mb-2 text-sm">{greeting}</p>}
                 {message.viaAva && (
                   <p className="mb-1 text-xs font-medium text-muted-foreground">
                     Forwarded by Ava{composingAsSupport && message.avaTopic ? ` · ${message.avaTopic}` : ''}
                   </p>
                 )}
                 <p className="wrap-anywhere whitespace-pre-wrap text-sm leading-relaxed">
-                  {fromSupport ? withoutCustomerGreeting(message.body) : message.body}
+                  {fromSupport ? withoutGreeting(message.body) : message.body}
                 </p>
                 {message.attachment && (
                   <a href={message.attachment.href} className="mt-2 flex w-fit max-w-full items-center gap-2 rounded-md border bg-card px-2.5 py-1.5 text-sm text-primary hover:underline dark:text-foreground" download>
@@ -299,7 +305,7 @@ export function ChatThread({
         <p className="text-sm text-muted-foreground">{replyNotice}</p>
       ) : (
         <form onSubmit={submit} className="space-y-2">
-          {composingAsSupport && <p className="text-sm font-medium">{customerGreeting}</p>}
+          {composingAsSupport && <p className="text-sm font-medium">{greeting}</p>}
           <Textarea
             aria-label="Message"
             placeholder="Write a message"

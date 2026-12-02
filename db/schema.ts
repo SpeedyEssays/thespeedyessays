@@ -21,7 +21,7 @@ import type { OrderLanguage, OrderSoftware } from '../src/lib/order-requirements
 import type { NotificationKind } from '../src/lib/portal-notifications'
 import type { OrderRequestKind, OrderRequestStatus } from '../src/lib/order-requests'
 import type { WalletEntryKind } from '../src/lib/wallet'
-import type { WriterChannel, WriterFileKind, WriterStatus } from '../src/lib/writers'
+import type { WriterChannel, WriterDecision, WriterFileKind, WriterPayoutMethod, WriterRejectionReason, WriterStatus, WriterTicketCategory } from '../src/lib/writers'
 
 // Orders placed by signed-in clients. Price is recomputed on the server from
 // src/lib/pricing.ts and stored in cents.
@@ -410,6 +410,8 @@ export const writerProfiles = pgTable.withRLS('writer_profiles', {
   name: text().notNull(),
   status: text().$type<WriterStatus>().notNull().default('pending'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  phone: text(),
+  announcementsReadAt: timestamp('announcements_read_at', { withTimezone: true }),
 }, (t) => [
   check('writer_profiles_status_valid', sql`${t.status} in ('pending','active','blocked')`),
 ])
@@ -432,6 +434,9 @@ export const writerAssignments = pgTable.withRLS('writer_assignments', {
   dueAt: timestamp('due_at', { withTimezone: true }).notNull(),
   assignedAt: timestamp('assigned_at', { withTimezone: true }).notNull().defaultNow(),
   releasedAt: timestamp('released_at', { withTimezone: true }),
+  decision: text().$type<WriterDecision>().notNull().default('accepted'),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  rejectionReason: text('rejection_reason').$type<WriterRejectionReason>(),
 }, (t) => [
   uniqueIndex('writer_assignments_one_live').on(t.orderId).where(sql`${t.releasedAt} is null`),
   index('writer_assignments_by_writer').on(t.writerId, t.assignedAt.desc()),
@@ -476,7 +481,50 @@ export const writerMessages = pgTable.withRLS('writer_messages', {
   body: text().notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   readAt: timestamp('read_at', { withTimezone: true }),
+  supportName: text('support_name'),
+  removedAt: timestamp('removed_at', { withTimezone: true }),
+  removedBy: text('removed_by'),
 }, (t) => [
   index('writer_messages_thread_idx').on(t.assignmentId, t.channel, t.id),
   check('writer_messages_channel_valid', sql`(${t.channel} = 'team' and ${t.sender} in ('staff','writer')) or (${t.channel} = 'client' and ${t.sender} in ('client','writer'))`),
 ])
+
+export const writerPayoutAccounts = pgTable.withRLS('writer_payout_accounts', {
+  writerId: text('writer_id').primaryKey().references(() => writerProfiles.userId, { onDelete: 'cascade' }),
+  method: text().$type<WriterPayoutMethod>().notNull(),
+  email: text().notNull(),
+  revision: integer().notNull().default(1),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+  reviewedBy: text('reviewed_by'),
+})
+
+export const writerAnnouncements = pgTable.withRLS('writer_announcements', {
+  id: uuid().defaultRandom().primaryKey(),
+  title: text().notNull(),
+  body: text().notNull(),
+  createdBy: text('created_by').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const writerSupportTickets = pgTable.withRLS('writer_support_tickets', {
+  id: uuid().defaultRandom().primaryKey(),
+  writerId: text('writer_id').notNull().references(() => writerProfiles.userId, { onDelete: 'cascade' }),
+  category: text().$type<WriterTicketCategory>().notNull(),
+  subject: text().notNull(),
+  status: text().$type<'open' | 'resolved'>().notNull().default('open'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const writerTicketMessages = pgTable.withRLS('writer_ticket_messages', {
+  id: serial().primaryKey(),
+  ticketId: uuid('ticket_id').notNull().references(() => writerSupportTickets.id, { onDelete: 'cascade' }),
+  sender: text().$type<'writer' | 'staff'>().notNull(),
+  body: text().notNull(),
+  supportName: text('support_name'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  readAt: timestamp('read_at', { withTimezone: true }),
+  removedAt: timestamp('removed_at', { withTimezone: true }),
+  removedBy: text('removed_by'),
+})

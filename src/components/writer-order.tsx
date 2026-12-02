@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useRef, useState } from "react";
 import { Clock, Download, FileUp } from "lucide-react";
 import { LocalTime } from "@/components/local-time";
 import { WriterDocuments } from "@/components/writer-documents";
+import { WriterOfferActions } from "@/components/writer-offer-actions";
 import { WriterChat } from "@/components/writer-chat";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,7 @@ import {
   orderServices,
 } from "@/lib/pricing";
 import { useInboxData } from "@/lib/use-inbox-data";
+import { useOrderClock } from "@/lib/use-portal-clock";
 import {
   applyForWriterOrder,
   finishWriterFileUpload,
@@ -39,15 +41,18 @@ type WorkOrder = Awaited<ReturnType<typeof getWriterWorkOrder>>;
 export function WriterOrder({
   code,
   onChange,
+  onDecline,
 }: {
   code: string;
   onChange: () => void;
+  onDecline: () => void;
 }) {
   const load = useCallback(
     () => getWriterWorkOrder({ data: { code } }),
     [code],
   );
   const { data, error, refresh } = useInboxData(load, 10_000);
+  const now = useOrderClock();
   const [applying, setApplying] = useState(false);
   const [problem, setProblem] = useState("");
   const [applied, setApplied] = useState(false);
@@ -96,6 +101,14 @@ export function WriterOrder({
     );
 
   const { brief, assignmentId, stage } = data;
+  const isOffer = stage === "offer";
+  const remaining =
+    data.writerDeadline && now !== null
+      ? Date.parse(data.writerDeadline) - now
+      : null;
+  const isOpen =
+    !stage ||
+    ["applied", "offer", "active", "review", "revision"].includes(stage);
   const canSubmit =
     stage === "active" || stage === "review" || stage === "revision";
   const software = brief.software
@@ -118,8 +131,8 @@ export function WriterOrder({
 
   return (
     <article className="space-y-5">
-      <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <div className="min-w-0">
+      <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-indigo-200 bg-white p-5 text-slate-950 shadow-sm sm:p-6">
+        <div className="min-w-0 flex-1 basis-64">
           <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
             <span className="font-semibold text-indigo-800">{data.code}</span>
             <Badge variant="secondary">
@@ -134,28 +147,65 @@ export function WriterOrder({
             {data.topic || assignmentTypeLabel(data.type)}
           </h1>
         </div>
-        <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
-          <div>
-            <p className="text-xs text-slate-500">Writer fee</p>
-            <p className="mt-0.5 font-bold">{formatUSD(data.feeCents / 100)}</p>
+        <dl className="grid grid-cols-2 gap-3 text-sm">
+          <div className="rounded-xl bg-emerald-50 px-4 py-2.5">
+            <dt className="text-sm font-semibold text-emerald-900">Price</dt>
+            <dd className="mt-1 text-lg font-bold tabular-nums text-emerald-950">
+              {formatUSD(data.feeCents / 100)}
+            </dd>
           </div>
-          <div>
-            <p className="text-xs text-slate-500">
-              {assignmentId ? "Your deadline" : "Estimated time"}
-            </p>
-            <p className="mt-0.5 flex items-center gap-1.5 font-semibold">
-              <Clock className="size-4 text-indigo-600" aria-hidden="true" />
-              {data.writerDeadline ? (
+          <div className="rounded-xl bg-indigo-50 px-4 py-2.5">
+            <dt className="flex items-center gap-1.5 text-sm font-semibold text-indigo-900">
+              <Clock className="size-3.5" aria-hidden="true" />
+              {assignmentId && !isOffer ? "Deadline" : "Estimated time"}
+            </dt>
+            <dd className="mt-1 font-semibold text-indigo-950">
+              {data.writerDeadline && remaining !== null && isOpen ? (
+                <span
+                  className={remaining < 0 ? "text-red-800" : "text-indigo-950"}
+                >
+                  {remaining < 0 ? "Overdue by " : isOffer ? "" : "Due in "}
+                  {formatDeadlineDistance(Math.abs(remaining))}
+                </span>
+              ) : data.writerDeadline ? (
                 <LocalTime at={data.writerDeadline} />
               ) : (
                 formatDeadlineDistance(data.turnaroundMs ?? 0)
               )}
-            </p>
+              {!!data.writerDeadline &&
+                remaining !== null &&
+                isOpen &&
+                !isOffer && (
+                  <span className="mt-0.5 block text-xs font-medium text-indigo-900">
+                    <LocalTime at={data.writerDeadline} />
+                  </span>
+                )}
+            </dd>
           </div>
-        </div>
+        </dl>
       </header>
 
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+      {assignmentId && isOffer && (
+        <section
+          className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-5"
+          aria-label="Respond to assignment"
+        >
+          <h2 className="font-sans text-base font-bold text-slate-950">
+            Support offered you this order
+          </h2>
+          <p className="text-sm text-slate-700">
+            Review the brief and confirm when you’re ready to start.
+          </p>
+          <WriterOfferActions
+            assignmentId={assignmentId}
+            onAnswered={(decision) => {
+              changed();
+              if (decision === "rejected") onDecline();
+            }}
+          />
+        </section>
+      )}
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
         <section
           className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
           aria-labelledby="writer-brief"
@@ -163,22 +213,44 @@ export function WriterOrder({
           <h2 id="writer-brief" className="font-sans text-lg font-bold">
             Order brief
           </h2>
-          <dl className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-4 text-sm sm:grid-cols-3">
-            {briefFields
-              .filter(([, value]) => value !== "")
-              .map(([label, value]) => (
-                <div key={label as string}>
-                  <dt className="text-xs text-slate-500">{label}</dt>
-                  <dd className="mt-0.5 break-words font-medium">{value}</dd>
-                </div>
-              ))}
-          </dl>
+          <div className="overflow-hidden rounded-xl border border-slate-200">
+            <table className="w-full table-fixed border-collapse text-left text-sm">
+              <tbody className="divide-y divide-slate-200">
+                {briefFields
+                  .filter(([, value]) => value !== "" && value != null)
+                  .map(([label, value]) => (
+                    <tr key={String(label)}>
+                      <th
+                        scope="row"
+                        className="w-2/5 border-r border-slate-200 bg-slate-50 px-3 py-2.5 font-semibold text-slate-700"
+                      >
+                        {label}
+                      </th>
+                      <td className="wrap-anywhere px-3 py-2.5 font-medium text-slate-950">
+                        {value}
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
           {brief.instructions && (
             <div>
               <h3 className="mb-2 font-sans text-sm font-bold">Instructions</h3>
-              <p className="break-words whitespace-pre-wrap text-sm leading-relaxed">
-                {brief.instructions}
-              </p>
+              {brief.instructions.length > 650 ? (
+                <details className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <summary className="cursor-pointer text-sm font-semibold text-indigo-900">
+                    Full instructions
+                  </summary>
+                  <p className="wrap-anywhere whitespace-pre-wrap text-sm leading-relaxed">
+                    {brief.instructions}
+                  </p>
+                </details>
+              ) : (
+                <p className="wrap-anywhere whitespace-pre-wrap text-sm leading-relaxed">
+                  {brief.instructions}
+                </p>
+              )}
             </div>
           )}
           {assignmentId && data.materials.length > 0 && (
@@ -203,27 +275,32 @@ export function WriterOrder({
           )}
         </section>
         {assignmentId ? (
-          <section
-            className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-            aria-labelledby="writer-files-heading"
-          >
-            <h2
-              id="writer-files-heading"
-              className="font-sans text-lg font-bold"
+          !isOffer && (
+            <section
+              className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+              aria-labelledby="writer-files-heading"
             >
-              Submissions to Support
-            </h2>
-            <p className="text-sm text-slate-600">
-              Support reviews your files and delivers the customer copy.
-            </p>
-            {canSubmit && (
-              <WriterUpload assignmentId={assignmentId} onComplete={changed} />
-            )}
-            <WriterDocuments
-              label="Your submitted files"
-              files={data.documents}
-            />
-          </section>
+              <h2
+                id="writer-files-heading"
+                className="font-sans text-lg font-bold"
+              >
+                Submissions to Support
+              </h2>
+              <p className="text-sm text-slate-600">
+                Support reviews your files and delivers the customer copy.
+              </p>
+              {canSubmit && (
+                <WriterUpload
+                  assignmentId={assignmentId}
+                  onComplete={changed}
+                />
+              )}
+              <WriterDocuments
+                label="Your submitted files"
+                files={data.documents}
+              />
+            </section>
+          )
         ) : (
           <section
             className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
@@ -271,7 +348,9 @@ export function WriterOrder({
               <Tabs defaultValue="team">
                 <TabsList aria-label="Choose recipient">
                   <TabsTrigger value="team">Support</TabsTrigger>
-                  <TabsTrigger value="client">Customer</TabsTrigger>
+                  {!isOffer && (
+                    <TabsTrigger value="client">Customer</TabsTrigger>
+                  )}
                 </TabsList>
                 <TabsContent value="team" className="mt-2">
                   <WriterChat
@@ -281,24 +360,26 @@ export function WriterOrder({
                     onRead={onChange}
                   />
                 </TabsContent>
-                <TabsContent value="client" className="mt-2 space-y-2">
-                  <p className="text-xs text-slate-600">
-                    {data.lastCustomerSeen ? (
-                      <>
-                        Customer last online{" "}
-                        <LocalTime at={data.lastCustomerSeen} />
-                      </>
-                    ) : (
-                      "Customer last online unavailable"
-                    )}
-                  </p>
-                  <WriterChat
-                    assignmentId={assignmentId}
-                    channel="client"
-                    sender="writer"
-                    onRead={onChange}
-                  />
-                </TabsContent>
+                {!isOffer && (
+                  <TabsContent value="client" className="mt-2 space-y-2">
+                    <p className="text-xs text-slate-600">
+                      {data.lastCustomerSeen ? (
+                        <>
+                          Customer last online{" "}
+                          <LocalTime at={data.lastCustomerSeen} />
+                        </>
+                      ) : (
+                        "Customer last online unavailable"
+                      )}
+                    </p>
+                    <WriterChat
+                      assignmentId={assignmentId}
+                      channel="client"
+                      sender="writer"
+                      onRead={onChange}
+                    />
+                  </TabsContent>
+                )}
               </Tabs>
             </section>
           )}

@@ -7,6 +7,11 @@ import {
   MessageSquare,
   Users,
 } from "lucide-react";
+import {
+  StaffWriterAnnouncements,
+  StaffWriterPayouts,
+} from "@/components/staff-writer-services";
+import { StaffWriterTickets } from "@/components/writer-support";
 import { LocalTime } from "@/components/local-time";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -77,9 +82,9 @@ export function StaffWriters() {
           WritersWave
         </h2>
         <Button variant="outline" asChild>
-          <Link to="/writers">
+          <a href="https://app.writerswave.workers.dev/">
             Open writer portal <ArrowUpRight />
-          </Link>
+          </a>
         </Button>
       </div>
       {error && (
@@ -94,7 +99,10 @@ export function StaffWriters() {
       )}
       {data && (
         <Tabs defaultValue="activity">
-          <TabsList aria-label="Writer management">
+          <TabsList
+            aria-label="Writer management"
+            className="h-auto max-w-full flex-wrap justify-start"
+          >
             <TabsTrigger value="activity">Order activity</TabsTrigger>
             <TabsTrigger value="accounts">
               <Users /> Writer accounts{" "}
@@ -106,6 +114,9 @@ export function StaffWriters() {
                 pending
               </Badge>
             </TabsTrigger>
+            <TabsTrigger value="tickets">Support tickets</TabsTrigger>
+            <TabsTrigger value="payouts">Payout accounts</TabsTrigger>
+            <TabsTrigger value="announcements">Announcements</TabsTrigger>
           </TabsList>
           <TabsContent
             value="activity"
@@ -285,6 +296,15 @@ export function StaffWriters() {
                 </TableBody>
               </Table>
             </div>
+          </TabsContent>
+          <TabsContent value="tickets" className="mt-3">
+            <StaffWriterTickets />
+          </TabsContent>
+          <TabsContent value="payouts" className="mt-3">
+            <StaffWriterPayouts />
+          </TabsContent>
+          <TabsContent value="announcements" className="mt-3">
+            <StaffWriterAnnouncements />
           </TabsContent>
         </Tabs>
       )}

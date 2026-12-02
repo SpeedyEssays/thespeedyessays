@@ -15,7 +15,7 @@ import {
   releaseWriterOrder,
   reviewWriterExtension,
 } from "@/lib/writers.functions";
-import type { WriterFileKind } from "@/lib/writers";
+import { writerRejectionLabels, type WriterFileKind } from "@/lib/writers";
 
 export function StaffWriterOrder({
   code,
@@ -63,7 +63,7 @@ export function StaffWriterOrder({
     void run(async () => {
       await assignWriterOrder({ data: { code, writerId } });
       onDeliveryChange();
-    }, "Writer assigned.");
+    }, "Offer sent. Waiting for the writer to confirm.");
   }
 
   function stageFile(file: { id: string; kind: WriterFileKind }) {
@@ -113,13 +113,21 @@ export function StaffWriterOrder({
               <div>
                 <p className="font-semibold">
                   {assignment.name}{" "}
+                  {assignment.decision === "offered" && (
+                    <Badge variant="secondary">Awaiting confirmation</Badge>
+                  )}
                   {assignment.blocked && (
                     <Badge variant="destructive">Blocked</Badge>
                   )}
                 </p>
                 <p className="mt-1 text-muted-foreground">
-                  {formatUSD(assignment.feeCents / 100)} writer fee ·{" "}
-                  <LocalTime at={assignment.deadline} />
+                  {formatUSD(assignment.feeCents / 100)} writer price
+                  {assignment.decision === "accepted" && (
+                    <>
+                      {" "}
+                      · <LocalTime at={assignment.deadline} />
+                    </>
+                  )}
                 </p>
               </div>
               {data.releaseAllowed &&
@@ -164,7 +172,11 @@ export function StaffWriterOrder({
             <WriterDocuments
               files={data.documents}
               label="Private writer submissions"
-              onStage={assignment.canMessage ? stageFile : undefined}
+              onStage={
+                assignment.canMessage && assignment.decision === "accepted"
+                  ? stageFile
+                  : undefined
+              }
               busy={busy}
             />
             {data.documents.length > 0 && (
@@ -260,7 +272,11 @@ export function StaffWriterOrder({
               <Tabs defaultValue="team">
                 <TabsList aria-label="Writer conversations">
                   <TabsTrigger value="team">Support and writer</TabsTrigger>
-                  <TabsTrigger value="client">Customer and writer</TabsTrigger>
+                  {assignment.decision === "accepted" && (
+                    <TabsTrigger value="client">
+                      Customer and writer
+                    </TabsTrigger>
+                  )}
                 </TabsList>
                 <TabsContent value="team" className="mt-2">
                   <WriterChat
@@ -270,14 +286,16 @@ export function StaffWriterOrder({
                     writable={assignment.canMessage && !assignment.blocked}
                   />
                 </TabsContent>
-                <TabsContent value="client" className="mt-2">
-                  <WriterChat
-                    assignmentId={assignment.id}
-                    channel="client"
-                    sender="staff"
-                    writable={false}
-                  />
-                </TabsContent>
+                {assignment.decision === "accepted" && (
+                  <TabsContent value="client" className="mt-2">
+                    <WriterChat
+                      assignmentId={assignment.id}
+                      channel="client"
+                      sender="staff"
+                      writable={false}
+                    />
+                  </TabsContent>
+                )}
               </Tabs>
             )}
           </>
@@ -285,7 +303,7 @@ export function StaffWriterOrder({
           <>
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="font-medium">
-                {formatUSD(data.offerCents / 100)} writer fee
+                {formatUSD(data.offerCents / 100)} writer price
               </span>
               {!data.paid && (
                 <Badge variant="outline">Order awaiting payment</Badge>
@@ -320,7 +338,7 @@ export function StaffWriterOrder({
                   htmlFor="assign-writer-account"
                   className="text-sm font-semibold"
                 >
-                  Assign an approved writer
+                  Send an assignment offer
                 </label>
                 <div className="flex flex-wrap gap-2">
                   <select
@@ -343,7 +361,7 @@ export function StaffWriterOrder({
                     type="submit"
                     disabled={busy || !eligibleIds.has(selectedWriter)}
                   >
-                    Assign writer
+                    Offer assignment
                   </Button>
                 </div>
               </form>
@@ -367,7 +385,7 @@ export function StaffWriterOrder({
                   onClick={() => assign(writer.writerId)}
                 >
                   {writer.status === "active"
-                    ? "Assign writer"
+                    ? "Offer assignment"
                     : writer.status === "blocked"
                       ? "Account blocked"
                       : "Awaiting approval"}
@@ -376,6 +394,30 @@ export function StaffWriterOrder({
             ))}
           </>
         ))}
+      {!!data?.rejections.length && (
+        <div className="space-y-2">
+          <h4 className="text-sm font-semibold">Declined offers</h4>
+          {data.rejections.map((rejection) => (
+            <div
+              key={rejection.id}
+              className="flex flex-wrap justify-between gap-2 rounded-lg border p-3 text-sm"
+            >
+              <span>
+                <strong>{rejection.name}</strong>
+                {rejection.reason && (
+                  <> · {writerRejectionLabels[rejection.reason]}</>
+                )}
+              </span>
+              {rejection.at && (
+                <LocalTime
+                  at={rejection.at}
+                  className="text-muted-foreground"
+                />
+              )}
+            </div>
+          ))}
+        </div>
+      )}
       {data && data.olderFiles.length > 0 && (
         <WriterDocuments
           files={data.olderFiles}

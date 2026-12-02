@@ -1,14 +1,22 @@
-import { type ReactNode, useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
   ArrowUpRight,
   BriefcaseBusiness,
-  Inbox,
+  ChevronRight,
+  CircleUserRound,
+  ClipboardList,
+  CreditCard,
+  Headphones,
+  Megaphone,
+  MessageSquare,
   Search,
+  Star,
   Wallet,
   Waves,
 } from "lucide-react";
+import { toast } from "sonner";
 import { z } from "zod";
 import { LocalTime } from "@/components/local-time";
 import { SignOut } from "@/components/sign-out";
@@ -23,7 +31,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { WriterOfferActions } from "@/components/writer-offer-actions";
 import { WriterOrder } from "@/components/writer-order";
+import { WriterAccounts, WriterProfile } from "@/components/writer-settings";
+import { WriterSupportWidget } from "@/components/writer-support";
 import { formatDeadlineDistance } from "@/lib/order-deadline";
 import {
   assignmentTypeLabel,
@@ -34,12 +45,22 @@ import { useInboxData } from "@/lib/use-inbox-data";
 import { useOrderClock } from "@/lib/use-portal-clock";
 import { cn } from "@/lib/utils";
 import { getWriterWorkspace } from "@/lib/writers.functions";
+import { readWriterAnnouncements } from "@/lib/writer-services.functions";
 import { writerOrderTabLabels, type WriterOrderTab } from "@/lib/writers";
 
-import { WriterBrand } from "../../writerswave/brand";
+import { WriterBrand, WriterCopyright } from "../../writerswave/brand";
 import "../../writerswave/design.css";
 
-const views = ["available", "assignments", "earnings"] as const;
+const views = [
+  "available",
+  "assignments",
+  "messages",
+  "announcements",
+  "feedback",
+  "earnings",
+  "accounts",
+  "profile",
+] as const;
 const stages = Object.keys(writerOrderTabLabels) as WriterOrderTab[];
 export const writerWorkspaceSearch = z.object({
   view: z.enum(views).optional().catch(undefined),
@@ -48,12 +69,19 @@ export const writerWorkspaceSearch = z.object({
 });
 
 type Workspace = Awaited<ReturnType<typeof getWriterWorkspace>>;
-type Order = NonNullable<Workspace["work"]>["market"][number];
+type Work = NonNullable<Workspace["work"]>;
+type Order = Work["assigned"][number];
+type View = (typeof views)[number];
 
 const navigation = [
-  { view: "available", label: "Available work", Icon: BriefcaseBusiness },
-  { view: "assignments", label: "My orders", Icon: Inbox },
+  { view: "available", label: "Available orders", Icon: BriefcaseBusiness },
+  { view: "assignments", label: "My orders", Icon: ClipboardList },
+  { view: "messages", label: "Messages", Icon: MessageSquare },
+  { view: "announcements", label: "Announcements", Icon: Megaphone },
+  { view: "feedback", label: "Feedback", Icon: Star },
   { view: "earnings", label: "Earnings", Icon: Wallet },
+  { view: "accounts", label: "Accounts", Icon: CreditCard },
+  { view: "profile", label: "Profile", Icon: CircleUserRound },
 ] as const;
 
 export function WritersWorkspace({
@@ -74,6 +102,67 @@ export function WritersWorkspace({
     Boolean(initial),
   );
   const workspace = data ?? initial;
+  const watchedWork = workspace?.work;
+  const [supportOpen, setSupportOpen] = useState(false);
+  const navigate = useNavigate();
+  const seen = useRef<{
+    orders: Set<string>;
+    offers: Set<string>;
+    openedAt: number;
+  } | null>(null);
+  useEffect(() => {
+    if (!watchedWork) return;
+    const offerIds = watchedWork.assigned.flatMap((item) =>
+      item.stage === "offer" && item.assignmentId ? [item.assignmentId] : [],
+    );
+    const previous = seen.current;
+    if (!previous) {
+      seen.current = {
+        orders: new Set(watchedWork.market.map((item) => item.code)),
+        offers: new Set(offerIds),
+        openedAt: Date.now(),
+      };
+      return;
+    }
+    const posted = watchedWork.market.filter(
+      (item) =>
+        !previous.orders.has(item.code) &&
+        Date.parse(item.postedAt) >= previous.openedAt,
+    );
+    const assigned = offerIds.filter((id) => !previous.offers.has(id));
+    watchedWork.market.forEach((item) => previous.orders.add(item.code));
+    offerIds.forEach((id) => previous.offers.add(id));
+    if (posted.length) {
+      toast.info(
+        posted.length === 1
+          ? "New order available"
+          : posted.length + " new orders available",
+        {
+          description:
+            posted.length === 1 ? posted[0].topic || posted[0].code : undefined,
+          action: {
+            label: "View orders",
+            onClick: () =>
+              void navigate({ to: "/writers", search: { view: "available" } }),
+          },
+        },
+      );
+    }
+    if (assigned.length) {
+      toast.info(
+        assigned.length === 1
+          ? "You have a new assignment offer"
+          : assigned.length + " new assignment offers",
+        {
+          action: {
+            label: "View offers",
+            onClick: () =>
+              void navigate({ to: "/writers", search: { view: "messages" } }),
+          },
+        },
+      );
+    }
+  }, [watchedWork, navigate]);
 
   if (!workspace)
     return (
@@ -178,159 +267,516 @@ export function WritersWorkspace({
       ? work.applied
       : work.assigned.filter((item) => item.stage === stage);
 
+  const offers = work.assigned.filter((item) => item.stage === "offer");
+  const unreadAnnouncements = work.announcements.filter(
+    (item) => item.unread,
+  ).length;
+  const counts: Partial<Record<View, number>> = {
+    available: work.market.length,
+    assignments: openAssignments,
+    messages: offers.length + work.unread,
+    announcements: unreadAnnouncements,
+  };
+
   return (
     <WriterShell signedIn name={workspace.account.name}>
-      <nav
-        className="mb-6 flex flex-wrap gap-1 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm"
-        aria-label="Writer workspace"
-      >
-        {navigation.map(({ view: destination, label, Icon }) => (
-          <Link
-            to="/writers"
-            search={{ view: destination }}
-            key={destination}
-            aria-current={view === destination ? "page" : undefined}
-            className={cn(
-              "inline-flex min-h-10 items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-indigo-600 sm:px-4",
-              view === destination
-                ? "bg-indigo-100 text-indigo-950"
-                : "text-slate-600 hover:bg-slate-100 hover:text-slate-950",
-            )}
+      <div className="grid items-start gap-5 lg:grid-cols-[13.5rem_minmax(0,1fr)]">
+        <aside className="min-w-0 space-y-3 lg:sticky lg:top-5">
+          <nav
+            aria-label="Writer workspace"
+            className="flex gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-sm lg:flex-col lg:overflow-visible"
           >
-            <Icon className="size-4" aria-hidden="true" /> {label}
-          </Link>
-        ))}
-      </nav>
-      {error && (
-        <p role="status" className="mb-3 text-sm text-slate-600">
-          Live order updates are temporarily unavailable.
+            {navigation.map(({ view: destination, label, Icon }) => (
+              <Link
+                to="/writers"
+                search={{ view: destination }}
+                key={destination}
+                aria-current={view === destination ? "page" : undefined}
+                aria-label={
+                  destination === "messages" && counts.messages
+                    ? "Messages, " + counts.messages + " notifications"
+                    : undefined
+                }
+                className={cn(
+                  "inline-flex min-h-10 shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-indigo-600",
+                  view === destination
+                    ? "bg-indigo-100 text-indigo-950"
+                    : "text-slate-700 hover:bg-slate-100 hover:text-slate-950",
+                )}
+              >
+                <Icon className="size-4 shrink-0" aria-hidden="true" />
+                <span className="flex-1">{label}</span>
+                {!!counts[destination] && (
+                  <span
+                    className={cn(
+                      "rounded-full px-1.5 text-xs font-bold tabular-nums",
+                      destination === "messages"
+                        ? "bg-indigo-700 text-white"
+                        : "bg-slate-100 text-slate-800",
+                    )}
+                  >
+                    {counts[destination]}
+                  </span>
+                )}
+              </Link>
+            ))}
+          </nav>
+          <button
+            type="button"
+            className="hidden w-full items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-sm font-semibold text-indigo-900 hover:bg-indigo-50 lg:flex"
+            onClick={() => setSupportOpen(true)}
+          >
+            <Headphones className="size-4" aria-hidden="true" />
+            Writer Support
+            <ChevronRight className="ml-auto size-4" aria-hidden="true" />
+          </button>
+        </aside>
+        <div className="min-w-0 space-y-5">
+          {error && (
+            <p
+              role="status"
+              className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"
+            >
+              Live order updates are temporarily unavailable. Retrying…
+            </p>
+          )}
+          {order ? (
+            <>
+              <Link
+                to="/writers"
+                search={{ view, stage }}
+                className="inline-flex items-center gap-2 text-sm font-semibold text-indigo-800 hover:underline"
+              >
+                <ArrowLeft className="size-4" aria-hidden="true" />{" "}
+                {navigation.find((item) => item.view === view)?.label}
+              </Link>
+              <WriterOrder
+                key={order}
+                code={order}
+                onChange={refresh}
+                onDecline={() =>
+                  void navigate({
+                    to: "/writers",
+                    search: { view: "messages" },
+                  })
+                }
+              />
+            </>
+          ) : (
+            <>
+              {view === "available" && (
+                <>
+                  <section className="ww-cover rounded-2xl px-5 py-5 text-white sm:px-6 sm:py-6">
+                    <p className="mb-2 inline-flex items-center gap-2 text-xs font-medium text-indigo-50">
+                      <span
+                        className="size-2 rounded-full bg-emerald-300"
+                        aria-hidden="true"
+                      />{" "}
+                      Approved writer
+                    </p>
+                    <h1 className="ww-workspace-title wrap-anywhere text-3xl font-semibold sm:text-4xl">
+                      Welcome, {workspace.account.name}
+                    </h1>
+                  </section>
+                  <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+                    <Metric
+                      label="Available orders"
+                      value={work.market.length}
+                    />
+                    <Metric
+                      label="Active assignments"
+                      value={openAssignments}
+                    />
+                    <Metric
+                      label="Approved earnings"
+                      value={formatUSD(work.approvedCents / 100)}
+                    />
+                    <Metric
+                      label="Rating 30"
+                      value={
+                        work.rating30.average === null
+                          ? "—"
+                          : work.rating30.average.toFixed(1) + " / 5"
+                      }
+                    />
+                  </div>
+                  <OrderList
+                    title="Available orders"
+                    rows={work.market}
+                    appliedCodes={appliedCodes}
+                    view={view}
+                  />
+                </>
+              )}
+              {view === "assignments" && (
+                <section className="space-y-4">
+                  <h1 className="font-sans text-2xl font-bold">My orders</h1>
+                  <nav
+                    className="flex flex-wrap gap-2"
+                    aria-label="Order status"
+                  >
+                    {stages.map((key) => {
+                      const count =
+                        key === "applied"
+                          ? work.applied.length
+                          : work.assigned.filter((item) => item.stage === key)
+                              .length;
+                      return (
+                        <Button
+                          asChild
+                          size="sm"
+                          variant={key === stage ? "default" : "outline"}
+                          key={key}
+                          className={
+                            key === stage
+                              ? "bg-indigo-700 text-white hover:bg-indigo-800"
+                              : "bg-white"
+                          }
+                        >
+                          <Link
+                            to="/writers"
+                            search={{ view: "assignments", stage: key }}
+                            aria-current={key === stage ? "page" : undefined}
+                          >
+                            {writerOrderTabLabels[key]}{" "}
+                            <span className="tabular-nums opacity-85">
+                              {count}
+                            </span>
+                          </Link>
+                        </Button>
+                      );
+                    })}
+                  </nav>
+                  <OrderList
+                    key={stage}
+                    title={writerOrderTabLabels[stage]}
+                    rows={stageRows}
+                    appliedCodes={appliedCodes}
+                    view={view}
+                    stage={stage}
+                  />
+                </section>
+              )}
+              {view === "messages" && (
+                <WriterMessages
+                  assigned={work.assigned}
+                  offers={offers}
+                  messages={work.messages}
+                  onAnswered={refresh}
+                />
+              )}
+              {view === "announcements" && (
+                <WriterAnnouncements
+                  rows={work.announcements}
+                  onRead={refresh}
+                />
+              )}
+              {view === "feedback" && (
+                <WriterFeedback rows={work.feedback} rating={work.rating30} />
+              )}
+              {view === "accounts" && (
+                <WriterAccounts onSupport={() => setSupportOpen(true)} />
+              )}
+              {view === "profile" && (
+                <WriterProfile account={workspace.account} onChange={refresh} />
+              )}
+              {view === "earnings" && (
+                <section className="space-y-4">
+                  <h1 className="font-sans text-2xl font-bold">Earnings</h1>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Metric
+                      label="Approved earnings"
+                      value={formatUSD(work.approvedCents / 100)}
+                    />
+                    <Metric
+                      label="Awaiting customer approval"
+                      value={formatUSD(work.deliveredCents / 100)}
+                    />
+                  </div>
+                  <OrderList
+                    title="Earnings by order"
+                    rows={work.assigned.filter(
+                      (item) =>
+                        item.stage === "approved" ||
+                        item.stage === "delivered" ||
+                        item.stage === "review",
+                    )}
+                    appliedCodes={appliedCodes}
+                    view={view}
+                  />
+                  <details className="rounded-2xl border border-slate-200 bg-white p-5 text-sm shadow-sm">
+                    <summary className="cursor-pointer font-semibold text-slate-950">
+                      Prices and deadlines
+                    </summary>
+                    <ul className="mt-3 space-y-2 leading-relaxed text-slate-700">
+                      <li>
+                        Your price is set when Support offers you an order. It
+                        appears in approved earnings after the customer approves
+                        the order.
+                      </li>
+                      <li>
+                        Upload a draft before asking Support to extend your
+                        deadline.
+                      </li>
+                      <li>
+                        For questions about an order or its price, message
+                        Support from the order.
+                      </li>
+                    </ul>
+                  </details>
+                </section>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+      <WriterSupportWidget open={supportOpen} onOpenChange={setSupportOpen} />
+    </WriterShell>
+  );
+}
+
+function WriterMessages({
+  assigned,
+  offers,
+  messages,
+  onAnswered,
+}: {
+  assigned: Order[];
+  offers: Order[];
+  messages: Work["messages"];
+  onAnswered: () => void;
+}) {
+  const unread = new Map(
+    messages.map((item) => [item.assignmentId, item.messages]),
+  );
+  const conversations = assigned.filter(
+    (row) => row.assignmentId && row.stage !== "closed",
+  );
+  return (
+    <section className="space-y-4">
+      <h1 className="font-sans text-2xl font-bold">Messages</h1>
+      <section
+        aria-label="Assignment offers"
+        className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+      >
+        <h2 className="font-sans text-lg font-bold">
+          Assignment offers <Badge variant="secondary">{offers.length}</Badge>
+        </h2>
+        {offers.length === 0 && (
+          <p className="text-sm text-slate-600">
+            You have no orders waiting for confirmation.
+          </p>
+        )}
+        {offers.map(
+          (row) =>
+            row.assignmentId && (
+              <article
+                key={row.assignmentId}
+                className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3.5"
+              >
+                <div className="min-w-0">
+                  <Link
+                    to="/writers"
+                    search={{ view: "messages", order: row.code }}
+                    className="wrap-anywhere font-semibold text-indigo-900 hover:underline"
+                  >
+                    {row.code} · {row.topic || assignmentTypeLabel(row.type)}
+                  </Link>
+                  <p className="mt-1 text-sm text-slate-700">
+                    {formatUSD(row.feeCents / 100)} ·{" "}
+                    {formatDeadlineDistance(row.turnaroundMs ?? 0)} estimated
+                  </p>
+                </div>
+                <WriterOfferActions
+                  assignmentId={row.assignmentId}
+                  onAnswered={onAnswered}
+                />
+              </article>
+            ),
+        )}
+      </section>
+      <section
+        aria-label="Order conversations"
+        className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+      >
+        <h2 className="font-sans text-lg font-bold">Order conversations</h2>
+        {!conversations.length && (
+          <p className="text-sm text-slate-600">
+            Your assigned order chats will appear here.
+          </p>
+        )}
+        <div className="divide-y divide-slate-200">
+          {conversations.map((row) => {
+            const count = unread.get(row.assignmentId ?? "") ?? 0;
+            return (
+              <Link
+                key={row.assignmentId}
+                to="/writers"
+                search={{ view: "messages", order: row.code }}
+                className="flex items-center gap-2 py-2.5 text-sm hover:text-indigo-800 hover:underline"
+              >
+                <MessageSquare
+                  className="size-4 shrink-0 text-indigo-700"
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 flex-1 wrap-anywhere font-medium">
+                  {row.code} · {row.topic || assignmentTypeLabel(row.type)}
+                </span>
+                {count > 0 && <Badge>{count} unread</Badge>}
+                <ChevronRight className="size-4 shrink-0" aria-hidden="true" />
+              </Link>
+            );
+          })}
+        </div>
+      </section>
+    </section>
+  );
+}
+
+function WriterAnnouncements({
+  rows,
+  onRead,
+}: {
+  rows: Work["announcements"];
+  onRead: () => void;
+}) {
+  const [pending, setPending] = useState(false);
+  async function markRead() {
+    if (!rows[0]) return;
+    setPending(true);
+    try {
+      await readWriterAnnouncements({ data: { through: rows[0].id } });
+      onRead();
+    } catch {
+      toast.error("Couldn’t mark announcements as read. Try again.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <section className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="font-sans text-2xl font-bold">Announcements</h1>
+        {rows.some((row) => row.unread) && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={pending}
+            onClick={() => void markRead()}
+          >
+            Mark all as read
+          </Button>
+        )}
+      </div>
+      {rows.length ? (
+        rows.map((row) => (
+          <article
+            key={row.id}
+            className="space-y-2 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <h2 className="wrap-anywhere font-sans text-lg font-bold">
+                {row.title}{" "}
+                {row.unread && <Badge variant="secondary">New</Badge>}
+              </h2>
+              <LocalTime at={row.at} className="text-sm text-slate-600" />
+            </div>
+            <p className="wrap-anywhere whitespace-pre-wrap text-sm leading-relaxed text-slate-800">
+              {row.body}
+            </p>
+          </article>
+        ))
+      ) : (
+        <p className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-600">
+          No announcements yet.
         </p>
       )}
-      {order ? (
-        <>
-          <Link
-            to="/writers"
-            search={{ view, stage }}
-            className="mb-4 inline-flex items-center gap-2 text-sm font-semibold text-indigo-800 hover:underline"
-          >
-            <ArrowLeft className="size-4" /> Back to{" "}
-            {view === "available"
-              ? "available work"
-              : view === "earnings"
-                ? "earnings"
-                : "my orders"}
-          </Link>
-          <WriterOrder key={order} code={order} onChange={refresh} />
-        </>
-      ) : (
-        <>
-          <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Metric label="Available orders" value={work.market.length} />
-            <Metric label="Active assignments" value={openAssignments} />
-            <Metric label="Unread messages" value={work.unread} />
-            <Metric
-              label="Approved earnings"
-              value={formatUSD(work.approvedCents / 100)}
-            />
-          </div>
-          {view === "available" && (
-            <OrderList
-              title="Available orders"
-              rows={work.market}
-              appliedCodes={appliedCodes}
-              view={view}
-            />
-          )}
-          {view === "assignments" && (
-            <section className="space-y-4">
-              <nav className="flex flex-wrap gap-2" aria-label="Order status">
-                {stages.map((key) => {
-                  const count =
-                    key === "applied"
-                      ? work.applied.length
-                      : work.assigned.filter((item) => item.stage === key)
-                          .length;
-                  return (
-                    <Button
-                      asChild
-                      size="sm"
-                      variant={key === stage ? "default" : "outline"}
-                      key={key}
-                      className={
-                        key === stage
-                          ? "bg-indigo-600 text-white hover:bg-indigo-700"
-                          : "bg-white"
-                      }
-                    >
-                      <Link
-                        to="/writers"
-                        search={{ view: "assignments", stage: key }}
-                        aria-current={key === stage ? "page" : undefined}
-                      >
-                        {writerOrderTabLabels[key]}{" "}
-                        <span className="tabular-nums opacity-75">{count}</span>
-                      </Link>
-                    </Button>
-                  );
-                })}
-              </nav>
-              <OrderList
-                key={stage}
-                title={writerOrderTabLabels[stage]}
-                rows={stageRows}
-                appliedCodes={appliedCodes}
-                view={view}
-                stage={stage}
-              />
-            </section>
-          )}
-          {view === "earnings" && (
-            <section className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Metric
-                  label="Approved fees"
-                  value={formatUSD(work.approvedCents / 100)}
-                />
-                <Metric
-                  label="Awaiting customer approval"
-                  value={formatUSD(work.deliveredCents / 100)}
-                />
-              </div>
-              <OrderList
-                title="Earnings by order"
-                rows={work.assigned.filter(
-                  (item) =>
-                    item.stage === "approved" ||
-                    item.stage === "delivered" ||
-                    item.stage === "review",
-                )}
-                appliedCodes={appliedCodes}
-                view={view}
-              />
-              <details className="rounded-2xl border border-slate-200 bg-white p-5 text-sm shadow-sm">
-                <summary className="cursor-pointer font-semibold text-slate-950">
-                  Fees and deadlines
-                </summary>
-                <ul className="mt-3 space-y-2 leading-relaxed text-slate-700">
-                  <li>
-                    Your quoted fee is set when the editorial team assigns your
-                    work. It appears as approved after the delivery is approved.
-                  </li>
-                  <li>
-                    Your deadline appears on each assignment. Upload a draft
-                    before asking the editorial team for more time.
-                  </li>
-                  <li>
-                    For a question about an order or its fee, open the order and
-                    message the editorial team.
-                  </li>
-                </ul>
-              </details>
-            </section>
-          )}
-        </>
-      )}
-    </WriterShell>
+    </section>
+  );
+}
+
+function WriterFeedback({
+  rows,
+  rating,
+}: {
+  rows: Work["feedback"];
+  rating: Work["rating30"];
+}) {
+  return (
+    <section className="space-y-4">
+      <h1 className="font-sans text-2xl font-bold">Feedback</h1>
+      <div className="flex items-center gap-3 rounded-2xl border border-indigo-200 bg-indigo-50 p-4">
+        <Star className="size-6 shrink-0 text-indigo-800" aria-hidden="true" />
+        <div>
+          <h2 className="font-sans font-bold text-indigo-950">
+            Rating 30{" "}
+            {rating.average !== null && (
+              <span className="ml-1 tabular-nums">
+                {rating.average.toFixed(1)} / 5
+              </span>
+            )}
+          </h2>
+          <p className="text-sm text-indigo-900">
+            {rating.count
+              ? "Average of your " +
+                rating.count +
+                " most recent rated " +
+                (rating.count === 1 ? "order." : "orders.")
+              : "Your rating appears after a customer rates your work."}
+          </p>
+        </div>
+      </div>
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        <Table>
+          <TableHeader className="bg-slate-50">
+            <TableRow>
+              <TableHead>Order</TableHead>
+              <TableHead>Rating</TableHead>
+              <TableHead>Comments</TableHead>
+              <TableHead>Updated</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.length === 0 && (
+              <TableRow>
+                <TableCell
+                  colSpan={4}
+                  className="py-10 text-center text-slate-600"
+                >
+                  No customer feedback yet.
+                </TableCell>
+              </TableRow>
+            )}
+            {rows.map((row) => (
+              <TableRow key={row.code}>
+                <TableCell className="max-w-52 min-w-36 whitespace-normal">
+                  <Link
+                    to="/writers"
+                    search={{ view: "feedback", order: row.code }}
+                    className="font-semibold text-indigo-800 hover:underline"
+                  >
+                    {row.code}
+                  </Link>
+                  <p className="wrap-anywhere text-xs text-slate-600">
+                    {row.topic}
+                  </p>
+                </TableCell>
+                <TableCell className="font-semibold tabular-nums">
+                  {row.rating} / 5
+                </TableCell>
+                <TableCell className="max-w-80 min-w-44 wrap-anywhere whitespace-pre-wrap">
+                  {row.comment || "—"}
+                </TableCell>
+                <TableCell>
+                  <LocalTime at={row.at} className="text-xs text-slate-600" />
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </section>
   );
 }
 
@@ -351,7 +797,7 @@ function WriterShell({
           {signedIn && (
             <div className="flex items-center gap-3 text-sm">
               {name && (
-                <span className="hidden max-w-48 truncate font-medium text-slate-200 sm:inline">
+                <span className="hidden max-w-48 truncate font-medium text-slate-100 sm:inline">
                   {name}
                 </span>
               )}
@@ -359,17 +805,11 @@ function WriterShell({
             </div>
           )}
         </div>
-        {name && (
-          <div className="mx-auto max-w-7xl border-t border-white/15 px-4 pb-7 pt-6 sm:px-7 sm:pb-9">
-            <p className="ww-workspace-title text-3xl font-semibold text-white sm:text-4xl">
-              Your workspace
-            </p>
-          </div>
-        )}
       </header>
-      <main className="mx-auto max-w-7xl px-4 py-5 sm:px-7 sm:py-8">
+      <main className="mx-auto max-w-[88rem] px-4 pt-5 pb-20 sm:px-7 sm:pt-7">
         {children}
       </main>
+      <WriterCopyright />
     </div>
   );
 }
@@ -407,7 +847,7 @@ function OrderList({
       .toLowerCase()
       .includes(query),
   );
-  const size = 12;
+  const [size, setSize] = useState(20);
   const current = Math.min(
     page,
     Math.max(0, Math.ceil(filtered.length / size) - 1),
@@ -425,22 +865,41 @@ function OrderList({
             {filtered.length} {filtered.length === 1 ? "order" : "orders"}
           </p>
         </div>
-        <div className="relative w-full sm:w-64">
-          <Search
-            className="pointer-events-none absolute top-2.5 left-3 size-4 text-slate-500"
-            aria-hidden="true"
-          />
-          <Input
-            type="search"
-            aria-label="Filter orders"
-            placeholder="Search order, topic, or subject"
-            className="pl-9"
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setPage(0);
-            }}
-          />
+        <div className="flex w-full flex-wrap items-end gap-2 sm:w-auto">
+          <label className="grid gap-1 text-xs font-semibold text-slate-700">
+            Orders per page
+            <select
+              value={size}
+              onChange={(event) => {
+                setSize(Number(event.target.value));
+                setPage(0);
+              }}
+              className="h-9 rounded-md border bg-white px-2 text-sm"
+            >
+              {[20, 30, 50, 100].map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="relative min-w-40 flex-1 sm:w-56">
+            <Search
+              className="pointer-events-none absolute top-2.5 left-3 size-4 text-slate-500"
+              aria-hidden="true"
+            />
+            <Input
+              type="search"
+              aria-label="Filter orders"
+              placeholder="Search order, topic, or subject"
+              className="pl-9"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(0);
+              }}
+            />
+          </div>
         </div>
       </div>
       <div className="overflow-hidden rounded-xl border border-slate-200">
@@ -449,13 +908,13 @@ function OrderList({
             <TableRow>
               <TableHead>Order</TableHead>
               <TableHead>Topic</TableHead>
-              <TableHead>Writer fee</TableHead>
+              <TableHead>Price</TableHead>
               <TableHead>
                 {view === "available" || stage === "applied"
                   ? "Estimated time"
                   : view === "earnings"
                     ? "Status"
-                    : "Writer deadline"}
+                    : "Deadline"}
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -515,6 +974,8 @@ function OrderList({
                     row.stage &&
                     ["delivered", "approved", "closed"].includes(row.stage) ? (
                     writerOrderTabLabels[row.stage]
+                  ) : row.stage === "offer" ? (
+                    formatDeadlineDistance(row.turnaroundMs ?? 0)
                   ) : row.writerDeadline ? (
                     <WriterDue at={row.writerDeadline} now={now} />
                   ) : (
@@ -564,7 +1025,7 @@ function WriterDue({ at, now }: { at: string; now: number | null }) {
     <span
       className={cn(
         "font-medium",
-        remaining < 0 ? "text-red-700" : "text-indigo-900",
+        remaining < 0 ? "text-red-700" : "text-emerald-800",
       )}
     >
       {remaining < 0 ? "Overdue by " : "Due in "}

@@ -1,4 +1,5 @@
 import { Waves } from "lucide-react";
+import { getCurrentPortalYear } from "@/lib/portal-time";
 
 export function WriterBrand({
   href = "/",
@@ -16,5 +17,13 @@ export function WriterBrand({
         Writers<span className="ww-brand-wave">Wave</span>
       </span>
     </a>
+  );
+}
+
+export function WriterCopyright() {
+  return (
+    <footer className="ww-copyright">
+      WritersWave© {getCurrentPortalYear()}. All rights reserved.
+    </footer>
   );
 }
