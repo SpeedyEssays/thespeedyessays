@@ -7,17 +7,18 @@ Use the existing GitHub repository and Supabase project. WritersWave builds as a
 1. In [Cloudflare Accounts](https://dash.cloudflare.com/), select **Create Account** and create a Free account named **WritersWave**. Open **Workers & Pages** in that account and set its Workers subdomain to **writerswave**, if available. The Worker named **app** will then use **app.writerswave.workers.dev**. If Cloudflare offers a different available WritersWave subdomain, use it in the rest of these steps.
 2. In this new account, go to **Workers & Pages → Create application → Import a repository**. Connect `SpeedyEssays/thespeedyessays` and use the settings below. Cloudflare shows the new **Account ID** on the Workers & Pages overview.
 
-| Build setting                   | Value                                                       |
-| ------------------------------- | ----------------------------------------------------------- |
-| Worker name                     | `app`                                                       |
-| Production branch               | `cloudflare-supabase`                                       |
-| Root directory                  | Repository root                                             |
-| Build command                   | `pnpm run build:writerswave`                                |
-| Deploy command                  | `pnpm run deploy:writerswave`                               |
-| `WRITERSWAVE_ACCOUNT_ID`        | ID of the new WritersWave Cloudflare account                |
-| `VITE_SUPABASE_URL`             | Same public Supabase project URL as the existing Worker     |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | Same public Supabase publishable key as the existing Worker |
-| `PNPM_VERSION`                  | `11.25.0`                                                   |
+| Build setting     | Value                         |
+| ----------------- | ----------------------------- |
+| Worker name       | `app`                         |
+| Production branch | `cloudflare-supabase`         |
+| Root directory    | Repository root               |
+| Build command     | `pnpm run build:writerswave`  |
+| Deploy command    | `pnpm run deploy:writerswave` |
+
+The repository pins pnpm and supplies the existing project's publishable key for the
+writer build. The deploy command uses the build token’s account when Cloudflare returns
+one account. If the deploy log asks for an account ID, add `WRITERSWAVE_ACCOUNT_ID` in
+**Settings → Builds → Variables and secrets** using the WritersWave account ID.
 
 3. In the new Writer Worker, open **Settings → Runtime variables and secrets**. Add these as Production secrets and deploy the changes.
 
