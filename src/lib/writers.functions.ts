@@ -1,0 +1,834 @@
+import { createServerFn } from "@tanstack/react-start";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  exists,
+  isNull,
+  lte,
+  ne,
+  sql,
+} from "drizzle-orm";
+import { z } from "zod";
+import { getDb } from "../../db";
+import {
+  orders,
+  writerApplications,
+  writerAssignments,
+  writerExtensions,
+  writerFiles,
+  writerMessages,
+  writerProfiles,
+} from "../../db/schema";
+import { messageBody } from "./chat-message";
+import { readCustomerPresence } from "./customer-presence.server";
+import {
+  customerFileUploadToken,
+  storedOrderFileSize,
+  writerOrderFileKey,
+} from "./files.server";
+import { requireAdmin, requireUser, requireWriter } from "./identity.functions";
+import { orderCode, orderFileAccept } from "./orders";
+import {
+  assignedWriterDeadline,
+  writerChannels,
+  writerFeeCents,
+  writerFileKinds,
+  writerStatuses,
+} from "./writers";
+import {
+  assignedWriterMaterials,
+  availableWriterOrder,
+  customerDeadline,
+  ensureActiveWriter,
+  findLiveAssignment,
+  findWriterAssignment,
+  getWriterProfile,
+  marketOrderFilter,
+  readOrderByCode,
+  requireWriterAssignment,
+  writerDocuments,
+  writerExtensionRequests,
+  writableWriterOrder,
+  writerOrderSummary,
+  writerOrderSummaryFields,
+  writerThreadAccess,
+} from "./writers.server";
+
+const orderInput = z.object({ code: z.string().trim().min(1).max(20) });
+const assignmentInput = z.object({ assignmentId: z.uuid() });
+const threadInput = assignmentInput.extend({ channel: z.enum(writerChannels) });
+const writerUploadInput = assignmentInput.extend({ fileId: z.uuid() });
+const fileName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .refine((name) => {
+    const extension = name.toLowerCase().match(/\.[a-z0-9]+$/)?.[0];
+    return (
+      extension &&
+      orderFileAccept.split(",").includes(extension) &&
+      !/[\\/]/.test(name) &&
+      Array.from(name).every(
+        (char) => char >= " " && char.charCodeAt(0) !== 127,
+      )
+    );
+  }, "Choose a supported file name.");
+
+export const getWriterWorkspace = createServerFn({ method: "GET" })
+  .middleware([requireWriter])
+  .handler(async ({ context }) => {
+    const profile = await getWriterProfile(context.user.id);
+    const account = {
+      name: profile?.name ?? context.user.name ?? "Writer",
+      status: profile?.status ?? ("pending" as const),
+    };
+    if (account.status !== "active") return { account, work: null };
+
+    const db = getDb();
+    const now = new Date();
+    const writerId = context.user.id;
+    const available = marketOrderFilter(db, now);
+    const [market, applied, jobs, [totals], [unread]] = await Promise.all([
+      db
+        .select(writerOrderSummaryFields)
+        .from(orders)
+        .where(available)
+        .orderBy(desc(orders.createdAt)),
+      db
+        .select({ order: writerOrderSummaryFields })
+        .from(writerApplications)
+        .innerJoin(orders, eq(orders.id, writerApplications.orderId))
+        .where(and(eq(writerApplications.writerId, writerId), available))
+        .orderBy(desc(writerApplications.appliedAt)),
+      db
+        .select({
+          order: writerOrderSummaryFields,
+          assignment: writerAssignments,
+          submitted: exists(
+            db
+              .select({ id: writerFiles.id })
+              .from(writerFiles)
+              .where(
+                and(
+                  eq(writerFiles.assignmentId, writerAssignments.id),
+                  eq(writerFiles.kind, "final"),
+                ),
+              ),
+          ),
+        })
+        .from(writerAssignments)
+        .innerJoin(orders, eq(orders.id, writerAssignments.orderId))
+        .where(eq(writerAssignments.writerId, writerId))
+        .orderBy(desc(writerAssignments.assignedAt)),
+      db
+        .select({
+          approved: sql<number>`coalesce(sum(case when ${orders.status} = 'approved' then ${writerAssignments.feeCents} else 0 end), 0)::float8`,
+          delivered: sql<number>`coalesce(sum(case when ${orders.status} = 'completed' then ${writerAssignments.feeCents} else 0 end), 0)::float8`,
+        })
+        .from(writerAssignments)
+        .innerJoin(orders, eq(orders.id, writerAssignments.orderId))
+        .where(
+          and(
+            eq(writerAssignments.writerId, writerId),
+            isNull(writerAssignments.releasedAt),
+          ),
+        ),
+      db
+        .select({ messages: count() })
+        .from(writerMessages)
+        .innerJoin(
+          writerAssignments,
+          eq(writerAssignments.id, writerMessages.assignmentId),
+        )
+        .where(
+          and(
+            eq(writerAssignments.writerId, writerId),
+            isNull(writerAssignments.releasedAt),
+            isNull(writerMessages.readAt),
+            ne(writerMessages.sender, "writer"),
+          ),
+        ),
+    ]);
+    return {
+      account,
+      work: {
+        market: market.map((order) => writerOrderSummary(order, now)),
+        applied: applied.map(({ order }) => writerOrderSummary(order, now)),
+        assigned: jobs.map(({ order, assignment, submitted }) =>
+          writerOrderSummary(order, now, assignment, Boolean(submitted)),
+        ),
+        approvedCents: totals?.approved ?? 0,
+        deliveredCents: totals?.delivered ?? 0,
+        unread: unread?.messages ?? 0,
+      },
+    };
+  });
+
+export const getWriterWorkOrder = createServerFn({ method: "GET" })
+  .middleware([requireWriter])
+  .validator(orderInput)
+  .handler(async ({ data, context }) => {
+    const db = getDb();
+    await ensureActiveWriter(db, context.user.id);
+    const order = await readOrderByCode(db, data.code);
+    const assignment = await findLiveAssignment(db, order.id);
+    const now = new Date();
+    if (
+      assignment
+        ? assignment.writerId !== context.user.id
+        : !availableWriterOrder(order, now)
+    )
+      throw new Error("This order is no longer available to you.");
+
+    const [applied, documents, extensions, materials, customerSeen] =
+      await Promise.all([
+        db
+          .select({ id: writerApplications.orderId })
+          .from(writerApplications)
+          .where(
+            and(
+              eq(writerApplications.orderId, order.id),
+              eq(writerApplications.writerId, context.user.id),
+            ),
+          ),
+        assignment ? writerDocuments(db, assignment.id) : [],
+        assignment ? writerExtensionRequests(db, assignment.id) : [],
+        assignment && order.status !== "cancelled"
+          ? assignedWriterMaterials(order.id)
+          : [],
+        assignment && order.status !== "cancelled"
+          ? readCustomerPresence(order.userId)
+          : null,
+      ]);
+    return {
+      ...writerOrderSummary(
+        order,
+        now,
+        assignment ?? undefined,
+        documents.some((file) => file.kind === "final"),
+      ),
+      applied: applied.length > 0,
+      lastCustomerSeen: customerSeen?.lastSeenAt ?? null,
+      brief: {
+        level: order.level,
+        style: order.style,
+        sources: order.sources,
+        service: order.service,
+        language: order.language,
+        software: order.software,
+        softwareDetails: order.softwareDetails,
+        instructions: order.instructions,
+        speakerNotes: order.extras.speakerNotes === true,
+        abstractPage: order.extras.abstractPage === true,
+        draftPreview: order.extras.draftPreview === true,
+      },
+      documents,
+      extensions,
+      materials,
+    };
+  });
+
+export const applyForWriterOrder = createServerFn({ method: "POST" })
+  .middleware([requireWriter])
+  .validator(orderInput)
+  .handler(({ data, context }) =>
+    getDb().transaction(async (tx) => {
+      const order = await readOrderByCode(tx, data.code, true);
+      await ensureActiveWriter(tx, context.user.id, true);
+      if (
+        !availableWriterOrder(order, new Date()) ||
+        (await findLiveAssignment(tx, order.id))
+      )
+        throw new Error("This order is no longer open for applications.");
+      await tx
+        .insert(writerApplications)
+        .values({ orderId: order.id, writerId: context.user.id })
+        .onConflictDoNothing();
+      return { applied: true };
+    }),
+  );
+
+export const assignWriterOrder = createServerFn({ method: "POST" })
+  .middleware([requireAdmin])
+  .validator(orderInput.extend({ writerId: z.uuid() }))
+  .handler(({ data, context }) =>
+    getDb().transaction(async (tx) => {
+      const order = await readOrderByCode(tx, data.code, true);
+      const current = await findLiveAssignment(tx, order.id);
+      if (current?.writerId === data.writerId)
+        return { assignmentId: current.id };
+      if (current)
+        throw new Error("A writer is already assigned to this order.");
+      const now = new Date();
+      if (!availableWriterOrder(order, now))
+        throw new Error("Set a current order deadline before assigning.");
+      await ensureActiveWriter(tx, data.writerId, true);
+      const [application] = await tx
+        .select({ writerId: writerApplications.writerId })
+        .from(writerApplications)
+        .where(
+          and(
+            eq(writerApplications.orderId, order.id),
+            eq(writerApplications.writerId, data.writerId),
+          ),
+        );
+      if (!application)
+        throw new Error("Select a writer who applied for this order.");
+      const [assignment] = await tx
+        .insert(writerAssignments)
+        .values({
+          writerId: application.writerId,
+          orderId: order.id,
+          assignedBy: context.user.id,
+          feeCents: writerFeeCents(order.priceCents),
+          dueAt: assignedWriterDeadline(customerDeadline(order), now),
+          assignedAt: now,
+        })
+        .returning();
+      if (order.status === "paid" || order.status === "writer-assigned") {
+        await tx
+          .update(orders)
+          .set({ status: "in-progress", updatedAt: now })
+          .where(eq(orders.id, order.id));
+      }
+      return { assignmentId: assignment.id };
+    }),
+  );
+
+export const releaseWriterOrder = createServerFn({ method: "POST" })
+  .middleware([requireAdmin])
+  .validator(assignmentInput)
+  .handler(({ data }) =>
+    getDb().transaction(async (tx) => {
+      const { order, assignment } = await findWriterAssignment(
+        tx,
+        data.assignmentId,
+        true,
+      );
+      if (order.status === "completed" || order.status === "approved")
+        throw new Error("This order has already been delivered.");
+      if (assignment.releasedAt) return;
+      const now = new Date();
+      await tx
+        .update(writerAssignments)
+        .set({ releasedAt: now })
+        .where(eq(writerAssignments.id, assignment.id));
+      await tx
+        .update(writerExtensions)
+        .set({ status: "declined", reviewedAt: now })
+        .where(
+          and(
+            eq(writerExtensions.assignmentId, assignment.id),
+            eq(writerExtensions.status, "pending"),
+          ),
+        );
+    }),
+  );
+
+export const startWriterFileUpload = createServerFn({ method: "POST" })
+  .middleware([requireWriter])
+  .validator(writerUploadInput)
+  .handler(async ({ data, context }) => {
+    const { order } = await requireWriterAssignment(
+      getDb(),
+      context.user.id,
+      data.assignmentId,
+    );
+    if (!writableWriterOrder(order.status))
+      throw new Error("This assignment is closed to submissions.");
+    const key = writerOrderFileKey(data.assignmentId, data.fileId);
+    if (typeof (await storedOrderFileSize(key)) === "number") return null;
+    return customerFileUploadToken(key);
+  });
+
+export const finishWriterFileUpload = createServerFn({ method: "POST" })
+  .middleware([requireWriter])
+  .validator(
+    writerUploadInput.extend({
+      name: fileName,
+      size: z
+        .number()
+        .int()
+        .positive()
+        .max(50 * 1024 * 1024),
+      kind: z.enum(writerFileKinds),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    const db = getDb();
+    await requireWriterAssignment(db, context.user.id, data.assignmentId);
+    const key = writerOrderFileKey(data.assignmentId, data.fileId);
+    if ((await storedOrderFileSize(key)) !== data.size)
+      throw new Error(
+        "The upload has not finished. Select the file and try again.",
+      );
+    return db.transaction(async (tx) => {
+      await requireWriterAssignment(
+        tx,
+        context.user.id,
+        data.assignmentId,
+        true,
+      );
+      await tx
+        .insert(writerFiles)
+        .values({
+          id: data.fileId,
+          assignmentId: data.assignmentId,
+          name: data.name,
+          size: data.size,
+          kind: data.kind,
+          blobKey: key,
+        })
+        .onConflictDoNothing();
+      const [file] = await tx
+        .select()
+        .from(writerFiles)
+        .where(eq(writerFiles.id, data.fileId));
+      if (
+        !file ||
+        file.blobKey !== key ||
+        file.name !== data.name ||
+        file.kind !== data.kind ||
+        file.size !== data.size
+      )
+        throw new Error(
+          "This upload reference is already in use. Select the file again.",
+        );
+      return { id: file.id };
+    });
+  });
+
+export const requestWriterExtension = createServerFn({ method: "POST" })
+  .middleware([requireWriter])
+  .validator(
+    assignmentInput.extend({
+      draftId: z.uuid(),
+      hours: z.number().int().min(1).max(336),
+      reason: z.string().trim().min(5).max(2000),
+    }),
+  )
+  .handler(({ data, context }) =>
+    getDb().transaction(async (tx) => {
+      const { order, assignment } = await requireWriterAssignment(
+        tx,
+        context.user.id,
+        data.assignmentId,
+        true,
+      );
+      const [draft] = await tx
+        .select({ id: writerFiles.id })
+        .from(writerFiles)
+        .where(
+          and(
+            eq(writerFiles.id, data.draftId),
+            eq(writerFiles.assignmentId, assignment.id),
+            eq(writerFiles.kind, "draft"),
+          ),
+        );
+      if (!draft) throw new Error("Upload a draft for this assignment first.");
+      const due = new Date(
+        Math.max(assignment.dueAt.getTime(), Date.now()) +
+          data.hours * 3_600_000,
+      );
+      if (due > customerDeadline(order))
+        throw new Error(
+          "That extension is too long for this order. Request less time or message Support.",
+        );
+      const [request] = await tx
+        .insert(writerExtensions)
+        .values({
+          assignmentId: assignment.id,
+          draftId: draft.id,
+          requestedDueAt: due,
+          reason: data.reason,
+        })
+        .onConflictDoNothing()
+        .returning();
+      if (!request)
+        throw new Error(
+          "An extension request is already awaiting staff review.",
+        );
+      return { id: request.id };
+    }),
+  );
+
+export const reviewWriterExtension = createServerFn({ method: "POST" })
+  .middleware([requireAdmin])
+  .validator(z.object({ requestId: z.uuid(), approve: z.boolean() }))
+  .handler(({ data, context }) =>
+    getDb().transaction(async (tx) => {
+      const [key] = await tx
+        .select({ assignmentId: writerExtensions.assignmentId })
+        .from(writerExtensions)
+        .where(eq(writerExtensions.id, data.requestId));
+      if (!key) throw new Error("Extension request not found.");
+      const { order, assignment } = await findWriterAssignment(
+        tx,
+        key.assignmentId,
+        true,
+      );
+      const [request] = await tx
+        .select()
+        .from(writerExtensions)
+        .where(eq(writerExtensions.id, data.requestId));
+      if (request?.status !== "pending")
+        throw new Error("This request has already been reviewed.");
+      const now = new Date();
+      if (data.approve) {
+        await ensureActiveWriter(tx, assignment.writerId, true);
+        if (
+          assignment.releasedAt ||
+          !availableWriterOrder(order, now) ||
+          request.requestedDueAt <= now ||
+          request.requestedDueAt > customerDeadline(order) ||
+          request.requestedDueAt <= assignment.dueAt
+        )
+          throw new Error("This request no longer fits the order deadline.");
+        await tx
+          .update(writerAssignments)
+          .set({ dueAt: request.requestedDueAt })
+          .where(eq(writerAssignments.id, assignment.id));
+      }
+      await tx
+        .update(writerExtensions)
+        .set({
+          status: data.approve ? "approved" : "declined",
+          reviewedAt: now,
+          reviewedBy: context.user.id,
+        })
+        .where(eq(writerExtensions.id, request.id));
+    }),
+  );
+
+export const getWriterThread = createServerFn({ method: "GET" })
+  .middleware([requireUser])
+  .validator(threadInput)
+  .handler(async ({ data, context }) => {
+    const db = getDb();
+    await writerThreadAccess(db, context.user, data.assignmentId, data.channel);
+    const rows = await db
+      .select()
+      .from(writerMessages)
+      .where(
+        and(
+          eq(writerMessages.assignmentId, data.assignmentId),
+          eq(writerMessages.channel, data.channel),
+        ),
+      )
+      .orderBy(desc(writerMessages.id))
+      .limit(200);
+    return rows.reverse().map((row) => ({
+      id: row.id,
+      sender: row.sender,
+      supportName: null,
+      body: row.body,
+      at: row.createdAt.toISOString(),
+      readAt: row.readAt?.toISOString() ?? null,
+    }));
+  });
+
+export const sendWriterMessage = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(threadInput.extend({ body: messageBody }))
+  .handler(({ data, context }) =>
+    getDb().transaction(async (tx) => {
+      const actor = await writerThreadAccess(
+        tx,
+        context.user,
+        data.assignmentId,
+        data.channel,
+        true,
+      );
+      if (!actor.writable) throw new Error("This conversation is read-only.");
+      await tx.insert(writerMessages).values({
+        assignmentId: data.assignmentId,
+        channel: data.channel,
+        sender: actor.sender,
+        body: data.body,
+      });
+    }),
+  );
+
+export const markWriterThreadRead = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(
+    threadInput.extend({
+      through: z.number().int().positive().max(2147483647),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    const db = getDb();
+    const actor = await writerThreadAccess(
+      db,
+      context.user,
+      data.assignmentId,
+      data.channel,
+    );
+    if (!actor.readReceipt) return;
+    await db
+      .update(writerMessages)
+      .set({ readAt: sql`now()` })
+      .where(
+        and(
+          eq(writerMessages.assignmentId, data.assignmentId),
+          eq(writerMessages.channel, data.channel),
+          ne(writerMessages.sender, actor.sender),
+          lte(writerMessages.id, data.through),
+          isNull(writerMessages.readAt),
+        ),
+      );
+  });
+
+export const getCustomerWriterChat = createServerFn({ method: "GET" })
+  .middleware([requireUser])
+  .validator(orderInput)
+  .handler(async ({ data, context }) => {
+    if (context.user.isWriter || context.user.isAdmin) return null;
+    const db = getDb();
+    const order = await readOrderByCode(db, data.code);
+    if (order.userId !== context.user.id) return null;
+    const assignment = await findLiveAssignment(db, order.id);
+    if (!assignment) return null;
+    const actor = await writerThreadAccess(
+      db,
+      context.user,
+      assignment.id,
+      "client",
+    );
+    const [unread] = await db
+      .select({ messages: count() })
+      .from(writerMessages)
+      .where(
+        and(
+          eq(writerMessages.assignmentId, assignment.id),
+          eq(writerMessages.channel, "client"),
+          eq(writerMessages.sender, "writer"),
+          isNull(writerMessages.readAt),
+        ),
+      );
+    return {
+      assignmentId: assignment.id,
+      writable: actor.writable,
+      unread: unread?.messages ?? 0,
+    };
+  });
+
+export const getStaffWriterOrder = createServerFn({ method: "GET" })
+  .middleware([requireAdmin])
+  .validator(orderInput)
+  .handler(async ({ data }) => {
+    const db = getDb();
+    const order = await readOrderByCode(db, data.code);
+    const [applications, assignment, olderFiles] = await Promise.all([
+      db
+        .select({
+          writerId: writerProfiles.userId,
+          name: writerProfiles.name,
+          status: writerProfiles.status,
+        })
+        .from(writerApplications)
+        .innerJoin(
+          writerProfiles,
+          eq(writerProfiles.userId, writerApplications.writerId),
+        )
+        .where(eq(writerApplications.orderId, order.id))
+        .orderBy(desc(writerApplications.appliedAt)),
+      findLiveAssignment(db, order.id),
+      db
+        .select({
+          id: writerFiles.id,
+          kind: writerFiles.kind,
+          name: writerFiles.name,
+          size: writerFiles.size,
+          at: writerFiles.createdAt,
+          writer: writerProfiles.name,
+        })
+        .from(writerFiles)
+        .innerJoin(
+          writerAssignments,
+          eq(writerAssignments.id, writerFiles.assignmentId),
+        )
+        .innerJoin(
+          writerProfiles,
+          eq(writerProfiles.userId, writerAssignments.writerId),
+        )
+        .where(
+          and(
+            eq(writerAssignments.orderId, order.id),
+            sql`${writerAssignments.releasedAt} is not null`,
+          ),
+        )
+        .orderBy(desc(writerFiles.createdAt))
+        .limit(50),
+    ]);
+    const [profile, documents, extensions] = await Promise.all([
+      assignment ? getWriterProfile(assignment.writerId) : null,
+      assignment ? writerDocuments(db, assignment.id) : [],
+      assignment ? writerExtensionRequests(db, assignment.id) : [],
+    ]);
+    return {
+      applications,
+      available: availableWriterOrder(order, new Date()),
+      paid: Boolean(order.paidAt),
+      offerCents: writerFeeCents(order.priceCents),
+      releaseAllowed:
+        order.status !== "completed" && order.status !== "approved",
+      assigned: assignment
+        ? {
+            id: assignment.id,
+            name: profile?.name ?? "Writer",
+            blocked: profile?.status === "blocked",
+            feeCents: assignment.feeCents,
+            deadline: assignment.dueAt.toISOString(),
+            canMessage: order.status !== "cancelled",
+          }
+        : null,
+      documents,
+      extensions,
+      olderFiles: olderFiles.map(({ at, ...file }) => ({
+        ...file,
+        at: at.toISOString(),
+      })),
+    };
+  });
+
+export const listStaffWriters = createServerFn({ method: "GET" })
+  .middleware([requireAdmin])
+  .handler(async () => {
+    const db = getDb();
+    const [accounts, extensions, submissions, applications, messages] =
+      await Promise.all([
+        db.execute<{
+          id: string;
+          name: string;
+          email: string;
+          status: (typeof writerStatuses)[number];
+          verified: boolean;
+        }>(sql`
+        select w.user_id as id, w.name, a.email, w.status, a.email_confirmed_at is not null as verified
+        from public.writer_profiles w join auth.users a on a.id::text = w.user_id
+        where a.deleted_at is null and a.raw_app_meta_data->'roles' ? 'writer'
+        order by case w.status when 'pending' then 0 when 'active' then 1 else 2 end, w.created_at desc`),
+        db
+          .select({
+            orderId: writerAssignments.orderId,
+            name: writerProfiles.name,
+            at: writerExtensions.requestedAt,
+          })
+          .from(writerExtensions)
+          .innerJoin(
+            writerAssignments,
+            eq(writerAssignments.id, writerExtensions.assignmentId),
+          )
+          .innerJoin(
+            writerProfiles,
+            eq(writerProfiles.userId, writerAssignments.writerId),
+          )
+          .where(
+            and(
+              eq(writerExtensions.status, "pending"),
+              isNull(writerAssignments.releasedAt),
+            ),
+          )
+          .orderBy(desc(writerExtensions.requestedAt))
+          .limit(30),
+        db
+          .select({
+            orderId: writerAssignments.orderId,
+            name: writerFiles.name,
+            kind: writerFiles.kind,
+            at: writerFiles.createdAt,
+          })
+          .from(writerFiles)
+          .innerJoin(
+            writerAssignments,
+            eq(writerAssignments.id, writerFiles.assignmentId),
+          )
+          .orderBy(desc(writerFiles.createdAt))
+          .limit(20),
+        db
+          .select({ orderId: writerApplications.orderId, applicants: count() })
+          .from(writerApplications)
+          .innerJoin(orders, eq(orders.id, writerApplications.orderId))
+          .innerJoin(
+            writerProfiles,
+            eq(writerProfiles.userId, writerApplications.writerId),
+          )
+          .where(
+            and(
+              eq(writerProfiles.status, "active"),
+              marketOrderFilter(db, new Date()),
+            ),
+          )
+          .groupBy(writerApplications.orderId)
+          .orderBy(desc(writerApplications.orderId))
+          .limit(30),
+        db
+          .select({ orderId: writerAssignments.orderId, unread: count() })
+          .from(writerMessages)
+          .innerJoin(
+            writerAssignments,
+            eq(writerAssignments.id, writerMessages.assignmentId),
+          )
+          .where(
+            and(
+              eq(writerMessages.sender, "writer"),
+              eq(writerMessages.channel, "team"),
+              isNull(writerMessages.readAt),
+              isNull(writerAssignments.releasedAt),
+            ),
+          )
+          .groupBy(writerAssignments.orderId)
+          .limit(30),
+      ]);
+    return {
+      writers: accounts.rows,
+      extensions: extensions.map(({ orderId, at, ...item }) => ({
+        ...item,
+        code: orderCode(orderId),
+        at: at.toISOString(),
+      })),
+      submissions: submissions.map(({ orderId, at, ...item }) => ({
+        ...item,
+        code: orderCode(orderId),
+        at: at.toISOString(),
+      })),
+      applications: applications.map(({ orderId, applicants }) => ({
+        code: orderCode(orderId),
+        applicants,
+      })),
+      messages: messages.map(({ orderId, unread }) => ({
+        code: orderCode(orderId),
+        unread,
+      })),
+    };
+  });
+
+export const changeWriterStatus = createServerFn({ method: "POST" })
+  .middleware([requireAdmin])
+  .validator(
+    z.object({ writerId: z.uuid(), status: z.enum(["active", "blocked"]) }),
+  )
+  .handler(async ({ data }) => {
+    const [updated] = await getDb()
+      .update(writerProfiles)
+      .set({ status: data.status })
+      .where(
+        and(
+          eq(writerProfiles.userId, data.writerId),
+          sql`exists (select 1 from auth.users a where a.id::text = ${writerProfiles.userId}
+        and a.deleted_at is null and a.raw_app_meta_data->'roles' ? 'writer'
+        and not (a.raw_app_meta_data->'roles' ? 'admin')
+        and (${data.status} = 'blocked' or (a.email_confirmed_at is not null and (a.banned_until is null or a.banned_until <= now()))))`,
+        ),
+      )
+      .returning();
+    if (!updated)
+      throw new Error(
+        "Choose a writer with a confirmed email address to activate.",
+      );
+    return { status: updated.status };
+  });

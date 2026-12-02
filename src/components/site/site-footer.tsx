@@ -41,7 +41,10 @@ export function SiteFooter() {
       <div className="border-t border-primary-foreground/10">
         <div className="mx-auto flex max-w-content flex-wrap justify-between gap-3 px-4 py-5 text-xs text-primary-foreground/70 sm:px-6">
           <p>© {year} SpeedyEssays. Papers are provided as model references for research and study purposes.</p>
-          <Link to="/admin" preload={false} className="font-medium underline hover:text-primary-foreground">Staff portal</Link>
+          <div className="flex flex-wrap gap-4">
+            <Link to="/writers" preload={false} className="font-medium underline hover:text-primary-foreground">Writer portal</Link>
+            <Link to="/admin" preload={false} className="font-medium underline hover:text-primary-foreground">Staff portal</Link>
+          </div>
         </div>
       </div>
     </footer>

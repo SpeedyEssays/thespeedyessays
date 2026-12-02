@@ -2,6 +2,8 @@ export const staffAccountOnly =
   "This email is registered for the Staff Portal only.";
 export const customerAccountOnly =
   "This email is registered for the Customer Portal only.";
+export const writerAccountOnly =
+  "This email belongs to a WritersWave account. Sign in to the writer portal.";
 
 export const accountBlocked =
   "Account blocked. Please contact the site administrator.";

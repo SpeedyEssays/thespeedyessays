@@ -21,6 +21,7 @@ import type { OrderLanguage, OrderSoftware } from '../src/lib/order-requirements
 import type { NotificationKind } from '../src/lib/portal-notifications'
 import type { OrderRequestKind, OrderRequestStatus } from '../src/lib/order-requests'
 import type { WalletEntryKind } from '../src/lib/wallet'
+import type { WriterChannel, WriterFileKind, WriterStatus } from '../src/lib/writers'
 
 // Orders placed by signed-in clients. Price is recomputed on the server from
 // src/lib/pricing.ts and stored in cents.
@@ -402,4 +403,80 @@ export const staffAvatars = pgTable.withRLS('staff_avatars', {
   jpeg: bytea().notNull(),
 }, (t) => [
   check('staff_avatars_size_valid', sql`octet_length(${t.jpeg}) between 5 and 262144`),
+])
+
+export const writerProfiles = pgTable.withRLS('writer_profiles', {
+  userId: text('user_id').primaryKey(),
+  name: text().notNull(),
+  status: text().$type<WriterStatus>().notNull().default('pending'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  check('writer_profiles_status_valid', sql`${t.status} in ('pending','active','blocked')`),
+])
+
+export const writerApplications = pgTable.withRLS('writer_applications', {
+  orderId: integer('order_id').notNull().references(() => orders.id, { onDelete: 'cascade' }),
+  writerId: text('writer_id').notNull().references(() => writerProfiles.userId),
+  appliedAt: timestamp('applied_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.orderId, t.writerId] }),
+  index('writer_applications_writer_idx').on(t.writerId, t.appliedAt.desc()),
+])
+
+export const writerAssignments = pgTable.withRLS('writer_assignments', {
+  id: uuid().defaultRandom().primaryKey(),
+  orderId: integer('order_id').notNull().references(() => orders.id, { onDelete: 'cascade' }),
+  writerId: text('writer_id').notNull().references(() => writerProfiles.userId),
+  assignedBy: text('assigned_by').notNull(),
+  feeCents: integer('fee_cents').notNull(),
+  dueAt: timestamp('due_at', { withTimezone: true }).notNull(),
+  assignedAt: timestamp('assigned_at', { withTimezone: true }).notNull().defaultNow(),
+  releasedAt: timestamp('released_at', { withTimezone: true }),
+}, (t) => [
+  uniqueIndex('writer_assignments_one_live').on(t.orderId).where(sql`${t.releasedAt} is null`),
+  index('writer_assignments_by_writer').on(t.writerId, t.assignedAt.desc()),
+  check('writer_assignments_fee_valid', sql`${t.feeCents} >= 0`),
+])
+
+export const writerFiles = pgTable.withRLS('writer_files', {
+  id: uuid().primaryKey(),
+  assignmentId: uuid('assignment_id').notNull().references(() => writerAssignments.id, { onDelete: 'cascade' }),
+  kind: text().$type<WriterFileKind>().notNull(),
+  name: text().notNull(),
+  size: bigint({ mode: 'number' }).notNull(),
+  blobKey: text('blob_key').notNull().unique(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('writer_files_assignment_idx').on(t.assignmentId, t.createdAt.desc()),
+  check('writer_files_kind_valid', sql`${t.kind} in ('draft','final','material')`),
+  check('writer_files_size_valid', sql`${t.size} > 0`),
+])
+
+export const writerExtensions = pgTable.withRLS('writer_extensions', {
+  id: uuid().defaultRandom().primaryKey(),
+  assignmentId: uuid('assignment_id').notNull().references(() => writerAssignments.id, { onDelete: 'cascade' }),
+  draftId: uuid('draft_id').notNull().references(() => writerFiles.id, { onDelete: 'cascade' }),
+  requestedDueAt: timestamp('requested_due_at', { withTimezone: true }).notNull(),
+  reason: text().notNull(),
+  status: text().$type<'pending' | 'approved' | 'declined'>().notNull().default('pending'),
+  requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  reviewedBy: text('reviewed_by'),
+}, (t) => [
+  uniqueIndex('writer_extensions_one_pending').on(t.assignmentId).where(sql`${t.status} = 'pending'`),
+  index('writer_extensions_assignment_idx').on(t.assignmentId, t.requestedAt.desc()),
+  check('writer_extensions_status_valid', sql`${t.status} in ('pending','approved','declined')`),
+])
+
+export const writerMessages = pgTable.withRLS('writer_messages', {
+  id: serial().primaryKey(),
+  assignmentId: uuid('assignment_id').notNull().references(() => writerAssignments.id, { onDelete: 'cascade' }),
+  channel: text().$type<WriterChannel>().notNull(),
+  sender: text().$type<'writer' | 'staff' | 'client'>().notNull(),
+  body: text().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  readAt: timestamp('read_at', { withTimezone: true }),
+}, (t) => [
+  index('writer_messages_thread_idx').on(t.assignmentId, t.channel, t.id),
+  check('writer_messages_channel_valid', sql`(${t.channel} = 'team' and ${t.sender} in ('staff','writer')) or (${t.channel} = 'client' and ${t.sender} in ('client','writer'))`),
 ])

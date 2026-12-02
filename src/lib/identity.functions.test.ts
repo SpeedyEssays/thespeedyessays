@@ -3,11 +3,13 @@ import {
   requireAdmin,
   requireCustomer,
   requireUser,
+  requireWriter,
 } from "./identity.functions";
 import {
   accountBlocked,
   customerAccountOnly,
   staffAccountOnly,
+  writerAccountOnly,
 } from "./portal-access";
 import { readPortalSession } from "./session.server";
 
@@ -31,6 +33,29 @@ const staff = {
   isAdmin: true,
   supportName: "Marvin",
 };
+
+it("keeps writer, customer, and staff portal roles separate", async () => {
+  const writer = { ...customer, id: "writer", isWriter: true };
+  const next = vi.fn();
+  expect(() =>
+    requireCustomer.options.server?.({
+      context: { user: writer },
+      next,
+    } as never),
+  ).toThrow(writerAccountOnly);
+  vi.mocked(readPortalSession).mockResolvedValue({ user: writer });
+  await expect(
+    requireAdmin.options.server?.({ next } as never),
+  ).rejects.toThrow(writerAccountOnly);
+  for (const user of [customer, staff]) {
+    expect(() =>
+      requireWriter.options.server?.({ context: { user }, next } as never),
+    ).toThrow("Sign in with a WritersWave account.");
+  }
+  expect(next).not.toHaveBeenCalled();
+  requireWriter.options.server?.({ context: { user: writer }, next } as never);
+  expect(next).toHaveBeenCalledOnce();
+});
 
 it("rejects a signed-in customer at the staff server boundary", async () => {
   vi.mocked(readPortalSession).mockResolvedValue({ user: customer });

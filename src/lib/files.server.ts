@@ -31,6 +31,10 @@ export function customerOrderFileKey(orderId: number, uploadId: string) {
   return `${customerPrefix}${orderId}/${uploadId}`
 }
 
+export function writerOrderFileKey(assignmentId: string, fileId: string) {
+  return `${customerPrefix}writerswave/${assignmentId}/${fileId}`
+}
+
 function privateObject(key: string) {
   const customerFile = key.startsWith(customerPrefix)
   return {

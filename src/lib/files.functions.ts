@@ -3,7 +3,7 @@ import { createServerFn } from '@tanstack/react-start'
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDb } from '../../db'
-import { orderFiles, orderMessages, orders } from '../../db/schema'
+import { orderFiles, orderMessages, orders, writerAssignments, writerFiles } from '../../db/schema'
 import { requireAdmin, requireCustomer, requireUser } from './identity.functions'
 import { customerFileUploadToken, customerOrderFileKey, storedOrderFileSize, storeImmutableFile } from './files.server'
 import { checkOrderFile, fileKinds, fileRequiresApproval, MAX_FILE_BYTES, staffFileKinds, type FileKind } from './orders'
@@ -118,6 +118,32 @@ export const uploadOrderFile = createServerFn({ method: 'POST' })
     await recordOrderFile(order.id, context.user, {
       kind: data.kind, uploadId: data.uploadId, name: safeFileName(data.file.name),
       size: data.file.size, blobKey, previewBlobKey,
+    })
+    return { ok: true }
+  })
+
+export const stageReviewedWriterFile = createServerFn({ method: 'POST' })
+  .middleware([requireAdmin])
+  .validator(z.object({ code: z.string().max(20), fileId: z.uuid() }))
+  .handler(async ({ data, context }) => {
+    const order = await findAccessibleOrder(data.code, context.user)
+    if (!order || order.status === 'cancelled') throw new Error('This order is unavailable.')
+    const db = getDb()
+    const [source] = await db.select({ file: writerFiles }).from(writerFiles)
+      .innerJoin(writerAssignments, eq(writerAssignments.id, writerFiles.assignmentId))
+      .where(and(eq(writerFiles.id, data.fileId), eq(writerAssignments.orderId, order.id)))
+    if (!source) throw new Error('Choose a submission from this order.')
+    const file = source.file
+    const [existing] = await db.select({ removedAt: orderFiles.removedAt }).from(orderFiles)
+      .where(eq(orderFiles.blobKey, file.blobKey))
+    if (existing?.removedAt) throw new Error('This customer copy was removed. Upload a new copy to share it again.')
+    await recordOrderFile(order.id, context.user, {
+      kind: file.kind === 'draft' ? 'paper' : file.kind,
+      uploadId: file.id,
+      name: file.name,
+      size: file.size,
+      blobKey: file.blobKey,
+      previewBlobKey: null,
     })
     return { ok: true }
   })

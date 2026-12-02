@@ -44,6 +44,7 @@ export function ChatThread({
   ownSender,
   ownLabel = 'You',
   otherLabel,
+  senderLabels,
   emptyText,
   replyNotice,
   typingTarget,
@@ -58,6 +59,7 @@ export function ChatThread({
   ownSender: string
   ownLabel?: string
   otherLabel: string
+  senderLabels?: Record<string, string>
   emptyText: string
   replyNotice?: string
   typingTarget?: ChatTypingTarget
@@ -202,7 +204,7 @@ export function ChatThread({
             const ownMessage = message.sender === ownSender
             const fromSupport = message.sender === 'agent' || message.sender === 'support'
             const label = message.fileUploaded ? 'File upload' : fromSupport
-              ? supportSenderLabel(message.supportName) : ownMessage ? ownLabel : otherLabel
+              ? supportSenderLabel(message.supportName) : ownMessage ? ownLabel : (senderLabels?.[message.sender] ?? otherLabel)
             return (
               <li
                 key={message.id}

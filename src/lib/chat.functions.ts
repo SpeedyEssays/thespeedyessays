@@ -21,7 +21,7 @@ import { findCustomerAccount } from './customers.server'
 import { chatAttachmentView, chatMessageInput, readChatFields } from './chat-message'
 import { saveChatAttachment } from './chat-files.server'
 import { requireAdmin, requireCustomer } from './identity.functions'
-import { accountBlocked, staffAccountOnly } from './portal-access'
+import { accountBlocked, staffAccountOnly, writerAccountOnly } from './portal-access'
 import { orderCode } from './orders'
 import { findAccessibleOrder } from './order-records'
 import { readPortalSession, supportChatCookie } from './session.server'
@@ -181,6 +181,7 @@ async function visitorChatUser() {
   const { user, problem } = await readPortalSession()
   if (problem === 'blocked') throw new Error(accountBlocked)
   if (user?.isAdmin) throw new Error(staffAccountOnly)
+  if (user?.isWriter) throw new Error(writerAccountOnly)
   return user
 }
 
@@ -233,7 +234,7 @@ export type ChatTypingTarget = z.infer<typeof typingTarget>
 
 async function typingThread({ scope, id }: ChatTypingTarget) {
   const { user, problem } = await readPortalSession()
-  if (problem) return null
+  if (problem || user?.isWriter) return null
   const side = user?.isAdmin ? 'support' : 'customer'
 
   if (scope === 'order') {

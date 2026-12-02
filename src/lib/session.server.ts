@@ -17,6 +17,7 @@ export type SessionUser = {
   name: string | null
   email: string
   isAdmin: boolean
+  isWriter?: boolean
   canManageStaff: boolean
   supportName: string | null
 }
@@ -65,6 +66,7 @@ export async function readPortalSession(): Promise<PortalSession> {
         ? user_metadata.full_name
         : null,
     isAdmin,
+    isWriter: roles.includes('writer'),
     canManageStaff: isAdmin && roles.includes('staff_manager'),
     supportName: isAdmin && supportName.success ? supportName.data : null,
   } }

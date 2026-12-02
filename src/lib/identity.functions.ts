@@ -1,6 +1,6 @@
 import { createMiddleware, createServerFn } from '@tanstack/react-start'
 import { readPortalSession, readSessionUser } from './session.server'
-import { customerAccountOnly, sessionProblemText, staffAccountOnly } from './portal-access'
+import { customerAccountOnly, sessionProblemText, staffAccountOnly, writerAccountOnly } from './portal-access'
 
 export type { SessionUser } from './session.server'
 
@@ -22,14 +22,24 @@ export const requireCustomer = createMiddleware({ type: 'function' })
   .middleware([requireUser])
   .server(({ context, next }) => {
     if (context.user.isAdmin) throw new Error(staffAccountOnly)
+    if (context.user.isWriter) throw new Error(writerAccountOnly)
     return next()
   })
 
 export const requireAdmin = createMiddleware({ type: 'function' }).server(async ({ next }) => {
   const user = await requireActiveSession()
+  if (user.isWriter) throw new Error(writerAccountOnly)
   if (!user.isAdmin) throw new Error(customerAccountOnly)
   return next({ context: { user } })
 })
+
+export const requireWriter = createMiddleware({ type: 'function' })
+  .middleware([requireUser])
+  .server(({ context, next }) => {
+    if (!context.user.isWriter || context.user.isAdmin)
+      throw new Error('Sign in with a WritersWave account.')
+    return next()
+  })
 
 export const requireStaffManager = createMiddleware({ type: 'function' }).server(async ({ next }) => {
   const user = await requireActiveSession()

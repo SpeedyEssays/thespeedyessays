@@ -5,6 +5,7 @@ import { orderFiles, orders } from '../../db/schema'
 import { streamOrderFile } from '@/lib/files.server'
 import { customerFileAccess } from '@/lib/orders'
 import { readSessionUser } from '@/lib/session.server'
+import { writerMayReadMaterial } from '@/lib/writers.server'
 
 function fileNotFound() {
   return new Response('File not found.', {
@@ -19,14 +20,18 @@ export async function serveOrderFile(request: Request, fileId: string) {
   if (!user || !/^[1-9]\d*$/.test(fileId) || id > 2147483647) return fileNotFound()
 
   const [record] = await getDb()
-    .select({ file: orderFiles, owner: orders.userId })
+    .select({ file: orderFiles, owner: orders.userId, status: orders.status })
     .from(orderFiles)
     .innerJoin(orders, eq(orderFiles.orderId, orders.id))
     .where(eq(orderFiles.id, id))
-  if (!record || record.file.removedAt || (!user.isAdmin && record.owner !== user.id)) return fileNotFound()
+  if (!record || record.file.removedAt) return fileNotFound()
+  if (user.isWriter) {
+    if (record.file.kind !== 'brief' || record.status === 'cancelled' ||
+        !(await writerMayReadMaterial(user.id, record.file.orderId))) return fileNotFound()
+  } else if (!user.isAdmin && record.owner !== user.id) return fileNotFound()
 
   const { file } = record
-  const access = user.isAdmin ? 'original' : customerFileAccess(file)
+  const access = user.isAdmin || user.isWriter ? 'original' : customerFileAccess(file)
   if (access === 'pending' || access === 'locked') return fileNotFound()
 
   const inline = new URL(request.url).searchParams.get('preview') === '1'

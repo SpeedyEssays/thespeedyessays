@@ -14,7 +14,7 @@ const greetingDismissed = 'se-chat-greeting-dismissed'
 const alertPlayed = 'se-chat-pop-played'
 
 type VisitorAccess = { kind: 'customer' | 'visitor'; identity: string; history: ReturnType<typeof readAvaSession> }
-type ChatAccess = { kind: 'checking' } | { kind: 'staff' } | VisitorAccess
+type ChatAccess = { kind: 'checking' } | { kind: 'staff' } | { kind: 'writer' } | VisitorAccess
 
 export function VisitorChat({ identity, initialHistory, canAttach, onRead }: {
   identity: string
@@ -196,6 +196,10 @@ export function ChatWidget() {
             <Button variant="outline" size="sm" asChild>
               <Link to="/admin" search={{ tab: 'chat' }}>Open staff chat inbox</Link>
             </Button>
+          ) : chatAccess.kind === 'writer' ? (
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/writers">Open WritersWave</Link>
+            </Button>
           ) : (
             <VisitorChat identity={chatAccess.identity} initialHistory={chatAccess.history} canAttach={chatAccess.kind === 'customer'} />
           )}
@@ -213,6 +217,10 @@ export function ChatWidget() {
             setChatAccess({ kind: 'checking' })
             void getServerUser().then(
               (user) => {
+                if (user?.isWriter) {
+                  setChatAccess({ kind: 'writer' })
+                  return
+                }
                 if (user?.isAdmin) {
                   setChatAccess({ kind: 'staff' })
                   return

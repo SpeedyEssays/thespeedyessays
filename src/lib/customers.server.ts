@@ -17,7 +17,7 @@ export function customerAccountSource(confirmedOnly = false) {
         from auth.users
         where deleted_at is null and email is not null
           ${confirmedOnly ? sql`and email_confirmed_at is not null and (banned_until is null or banned_until <= now())` : sql``}
-          and not (coalesce(raw_app_meta_data->'roles', '[]'::jsonb) ? 'admin')`
+          and not (coalesce(raw_app_meta_data->'roles', '[]'::jsonb) ?| array['admin','writer'])`
     : sql`select distinct on (user_id) user_id as id, client_email as email, client_name as name
         from public.orders order by user_id, id desc`
 }

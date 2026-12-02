@@ -80,6 +80,7 @@ export const grantPortalAdmin = createServerFn({ method: 'POST' })
       where id = (
         select id from auth.users where lower(email) = ${data.email.toLowerCase()}
           and email_confirmed_at is not null and deleted_at is null
+          and not (coalesce(raw_app_meta_data->'roles', '[]'::jsonb) ? 'writer')
           and (banned_until is null or banned_until <= now())
       )
         and ${activeStaffManager(context.user.id)}

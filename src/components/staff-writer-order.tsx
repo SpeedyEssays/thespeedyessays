@@ -1,0 +1,400 @@
+import { useCallback, useState } from "react";
+import { ArrowDownToLine, UsersRound } from "lucide-react";
+import { LocalTime } from "@/components/local-time";
+import { WriterChat } from "@/components/writer-chat";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { stageReviewedWriterFile } from "@/lib/files.functions";
+import { formatBytes } from "@/lib/orders";
+import { formatUSD } from "@/lib/pricing";
+import { useInboxData } from "@/lib/use-inbox-data";
+import {
+  assignWriterOrder,
+  getStaffWriterOrder,
+  releaseWriterOrder,
+  reviewWriterExtension,
+} from "@/lib/writers.functions";
+import { writerFileLabels, type WriterFileKind } from "@/lib/writers";
+
+export function StaffWriterOrder({
+  code,
+  onDeliveryChange,
+}: {
+  code: string;
+  onDeliveryChange: () => void;
+}) {
+  const load = useCallback(
+    () => getStaffWriterOrder({ data: { code } }),
+    [code],
+  );
+  const { data, error, refresh } = useInboxData(load, 12_000);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [notice, setNotice] = useState("");
+  const [release, setRelease] = useState(false);
+  const [showMessages, setShowMessages] = useState(false);
+
+  async function run(action: () => Promise<unknown>, message: string) {
+    if (busy) return;
+    setBusy(true);
+    setProblem("");
+    setNotice("");
+    try {
+      await action();
+      setNotice(message);
+      setRelease(false);
+      refresh();
+    } catch (failure) {
+      setProblem(
+        failure instanceof Error
+          ? failure.message
+          : "The writer assignment couldn’t update.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const assignment = data?.assigned;
+  function stageFile(file: { id: string; kind: WriterFileKind }) {
+    void run(
+      async () => {
+        await stageReviewedWriterFile({ data: { code, fileId: file.id } });
+        onDeliveryChange();
+      },
+      file.kind === "final"
+        ? "Final copy prepared. Add a preview, then mark it delivered."
+        : "File shared in the customer portal.",
+    );
+  }
+
+  return (
+    <section
+      className="space-y-4 rounded-xl border bg-card p-4 sm:p-5"
+      aria-label="Writer assignment"
+    >
+      <h3 className="flex items-center gap-2 font-sans text-base font-semibold">
+        <UsersRound className="size-5 text-indigo-600" /> Writer assignment
+      </h3>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          Writer assignment could not load. Retrying…
+        </p>
+      )}
+      {!data && !error && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading applicants and submissions…
+        </p>
+      )}
+      {problem && (
+        <p role="alert" className="text-sm text-destructive">
+          {problem}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className="text-sm font-medium">
+          {notice}
+        </p>
+      )}
+      {data &&
+        (assignment ? (
+          <>
+            <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg bg-muted/50 p-3 text-sm">
+              <div>
+                <p className="font-semibold">
+                  {assignment.name}{" "}
+                  {assignment.blocked && (
+                    <Badge variant="destructive">Blocked</Badge>
+                  )}
+                </p>
+                <p className="mt-1 text-muted-foreground">
+                  {formatUSD(assignment.feeCents / 100)} writer fee ·{" "}
+                  <LocalTime at={assignment.deadline} />
+                </p>
+              </div>
+              {data.releaseAllowed &&
+                (release ? (
+                  <div className="flex gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => setRelease(false)}
+                    >
+                      Keep assignment
+                    </Button>
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(
+                          () =>
+                            releaseWriterOrder({
+                              data: { assignmentId: assignment.id },
+                            }),
+                          "Assignment released.",
+                        )
+                      }
+                    >
+                      Confirm release
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => setRelease(true)}
+                  >
+                    Release writer
+                  </Button>
+                ))}
+            </div>
+            <WriterDocuments
+              files={data.documents}
+              label="Private writer submissions"
+              onStage={assignment.canMessage ? stageFile : undefined}
+              busy={busy}
+            />
+            {data.documents.length > 0 && (
+              <p className="text-sm text-muted-foreground">
+                Review files here before sharing. For final copies, add a
+                preview under Files for customer, then mark the order delivered.
+              </p>
+            )}
+            {data.extensions.length > 0 && (
+              <div className="space-y-2">
+                <h4 className="text-sm font-semibold">
+                  Writer extension requests
+                </h4>
+                {data.extensions.map((extension) => (
+                  <article
+                    className="space-y-2 rounded-lg border p-3 text-sm"
+                    key={extension.id}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-medium">
+                        Requested deadline <LocalTime at={extension.dueAt} />
+                      </p>
+                      <Badge variant="secondary" className="capitalize">
+                        {extension.status}
+                      </Badge>
+                    </div>
+                    <p className="break-words whitespace-pre-wrap">
+                      {extension.reason}
+                    </p>
+                    <a
+                      href={"/api/writer-files/" + extension.draftId}
+                      className="inline-flex items-center gap-2 underline underline-offset-4"
+                    >
+                      <ArrowDownToLine className="size-4" />{" "}
+                      {extension.draftName}
+                    </a>
+                    {extension.status === "pending" && (
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          disabled={busy || assignment.blocked}
+                          onClick={() =>
+                            void run(
+                              () =>
+                                reviewWriterExtension({
+                                  data: {
+                                    requestId: extension.id,
+                                    approve: true,
+                                  },
+                                }),
+                              "Writer deadline extended.",
+                            )
+                          }
+                        >
+                          Approve extension
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() =>
+                            void run(
+                              () =>
+                                reviewWriterExtension({
+                                  data: {
+                                    requestId: extension.id,
+                                    approve: false,
+                                  },
+                                }),
+                              "Extension request declined.",
+                            )
+                          }
+                        >
+                          Decline
+                        </Button>
+                      </div>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              aria-expanded={showMessages}
+              onClick={() => setShowMessages(!showMessages)}
+            >
+              {showMessages
+                ? "Hide writer conversations"
+                : "Open writer conversations"}
+            </Button>
+            {showMessages && (
+              <Tabs defaultValue="team">
+                <TabsList aria-label="Writer conversations">
+                  <TabsTrigger value="team">Support and writer</TabsTrigger>
+                  <TabsTrigger value="client">Customer and writer</TabsTrigger>
+                </TabsList>
+                <TabsContent value="team" className="mt-2">
+                  <WriterChat
+                    assignmentId={assignment.id}
+                    channel="team"
+                    sender="staff"
+                    writable={assignment.canMessage && !assignment.blocked}
+                  />
+                </TabsContent>
+                <TabsContent value="client" className="mt-2">
+                  <WriterChat
+                    assignmentId={assignment.id}
+                    channel="client"
+                    sender="staff"
+                    writable={false}
+                  />
+                </TabsContent>
+              </Tabs>
+            )}
+          </>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="font-medium">
+                {formatUSD(data.offerCents / 100)} writer fee
+              </span>
+              {!data.paid && (
+                <Badge variant="outline">Order awaiting payment</Badge>
+              )}
+            </div>
+            {!data.available && (
+              <p className="text-sm text-muted-foreground">
+                This order is closed to new applications.
+              </p>
+            )}
+            {data.applications.length === 0 && (
+              <p className="text-sm text-muted-foreground">
+                No applications yet.
+              </p>
+            )}
+            {data.applications.map((writer) => (
+              <div
+                key={writer.writerId}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
+              >
+                <p className="font-medium">{writer.name}</p>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={
+                    busy || !data.available || writer.status !== "active"
+                  }
+                  onClick={() =>
+                    void run(
+                      () =>
+                        assignWriterOrder({
+                          data: { code, writerId: writer.writerId },
+                        }),
+                      "Writer assigned.",
+                    )
+                  }
+                >
+                  {writer.status === "active"
+                    ? "Assign writer"
+                    : writer.status === "blocked"
+                      ? "Account blocked"
+                      : "Awaiting approval"}
+                </Button>
+              </div>
+            ))}
+          </>
+        ))}
+      {data && data.olderFiles.length > 0 && (
+        <WriterDocuments
+          files={data.olderFiles}
+          label="Previous writer submissions"
+        />
+      )}
+    </section>
+  );
+}
+
+export function WriterDocuments({
+  label,
+  files,
+  onStage,
+  busy = false,
+}: {
+  label: string;
+  files: Array<{
+    id: string;
+    name: string;
+    kind: WriterFileKind;
+    size: number;
+    at: string;
+    writer?: string;
+  }>;
+  onStage?: (file: { id: string; kind: WriterFileKind }) => void;
+  busy?: boolean;
+}) {
+  return (
+    <section className="space-y-2" aria-label={label}>
+      <h4 className="text-sm font-semibold">{label}</h4>
+      {files.length === 0 && (
+        <p className="text-sm text-muted-foreground">No files submitted yet.</p>
+      )}
+      {files.map((file) => (
+        <div
+          key={file.id}
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-white p-3 text-sm"
+        >
+          <div className="min-w-0">
+            <p className="break-all font-medium">{file.name}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {writerFileLabels[file.kind]} · {formatBytes(file.size)} ·{" "}
+              <LocalTime at={file.at} />
+              {file.writer && " · " + file.writer}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" asChild>
+              <a href={"/api/writer-files/" + file.id}>
+                <ArrowDownToLine /> Download
+              </a>
+            </Button>
+            {onStage && (
+              <Button
+                size="sm"
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => onStage(file)}
+              >
+                {file.kind === "final"
+                  ? "Prepare final copy"
+                  : file.kind === "draft"
+                    ? "Share draft"
+                    : "Share material"}
+              </Button>
+            )}
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}

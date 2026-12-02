@@ -20,6 +20,7 @@ import { getPortalSession } from '@/lib/identity.functions'
 import { sendGoogleWelcome } from '@/lib/google-welcome.functions'
 import { showPortalSuccessOnNextPage } from '@/lib/portal-toasts'
 import { useSupabase } from '@/lib/supabase-config'
+import { writerRegistrationPortal } from '@/lib/writers'
 
 import { PageShell } from '@/components/site/page-shell'
 import { Button } from '@/components/ui/button'
@@ -91,6 +92,11 @@ async function openSignedInPortal(destination: string, message: string, google =
   if (useSupabase) {
     const { user, problem } = await getPortalSession()
     if (!user) throw new Error(sessionProblemText(problem ?? 'expired'))
+    if (user.isWriter) {
+      showPortalSuccessOnNextPage(message)
+      window.location.replace('/writers')
+      return
+    }
     const staffPortal = /^\/admin(?:\?|$)/.test(destination)
     if (user.isAdmin !== staffPortal) {
       window.location.replace(destination)
@@ -105,7 +111,7 @@ async function openSignedInPortal(destination: string, message: string, google =
 function accountDestination(next: unknown) {
   if (
     typeof next !== 'string' ||
-    !/^\/(dashboard|order|admin)(?:\?|$)/.test(next)
+    !/^\/(dashboard|order|admin|writers)(?:\?|$)/.test(next)
   )
     return '/dashboard'
   return next
@@ -152,6 +158,7 @@ function Account() {
     session,
   } = Route.useSearch()
   const staff = /^\/admin(?:\?|$)/.test(next)
+  const writer = /^\/writers(?:\?|$)/.test(next)
   const [mode, setMode] = useState<Mode>(
     startSignup && !staff && !denied ? 'signup' : 'login',
   )
@@ -289,7 +296,7 @@ function Account() {
       if (mode === 'signup') {
         await signup(email.trim(), password, {
           full_name: name.trim(),
-          ...(ref ? { speedy_referral: ref } : {}),
+          ...(writer ? { registration_portal: writerRegistrationPortal } : ref ? { speedy_referral: ref } : {}),
         })
         setMode('login')
         setPassword('')
@@ -381,8 +388,8 @@ function Account() {
   const title = emailLink
     ? emailLinkActions[emailLink]
     : {
-        login: staff ? 'Staff sign in' : 'Sign in',
-        signup: 'Create an account',
+        login: staff ? 'Staff sign in' : writer ? 'Sign in to WritersWave' : 'Sign in',
+        signup: writer ? 'Create a writer account' : 'Create an account',
         forgot: 'Reset your password',
         resend: 'Resend confirmation email',
         reset: 'Set a new password',
@@ -506,7 +513,7 @@ function Account() {
                     ? 'Send confirmation email'
                     : title}
             </Button>
-            {!staff &&
+            {!staff && !writer &&
               googleEnabled &&
               (mode === 'login' || mode === 'signup') && (
                 <Button

@@ -91,6 +91,7 @@ export const Route = createFileRoute('/order')({
   beforeLoad: async ({ location }) => {
     const { user, problem } = await getPortalSession()
     if (!user) throw redirect({ to: '/account', search: { next: location.href, session: problem } })
+    if (user.isWriter) throw redirect({ to: '/writers' })
     if (user.isAdmin)
       throw redirect({ to: '/account', search: { next: location.href, denied: true } })
     return { user }

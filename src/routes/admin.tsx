@@ -29,6 +29,7 @@ import { StaffNotifications } from '@/components/staff-notifications'
 import { StaffOrderStatus } from '@/components/staff-order-status'
 import { StaffPaymentReminder } from '@/components/staff-payment-reminder'
 import { StaffPaymentTest } from '@/components/staff-payment-test'
+import { StaffWriters } from '@/components/staff-writers'
 import { StaffProfile } from '@/components/staff-profile'
 import {
   endSupportChat,
@@ -56,7 +57,7 @@ import { cn } from '@/lib/utils'
 
 const searchSchema = z.object({
   tab: z
-    .enum(['chat', 'orders', 'customers', 'requests', 'feedback', 'notifications', 'campaigns', 'admins', 'payment-test', 'profile'])
+    .enum(['chat', 'orders', 'customers', 'requests', 'feedback', 'notifications', 'campaigns', 'admins', 'payment-test', 'profile', 'writers'])
     .optional()
     .catch(undefined),
   customer: z.string().min(1).max(128).optional().catch(undefined),
@@ -68,6 +69,7 @@ const searchSchema = z.object({
 const staffPages = [
   { key: 'chat', label: 'Website chat', Icon: MessageSquare },
   { key: 'orders', label: 'Orders', Icon: Package },
+  { key: 'writers', label: 'Writers', Icon: Users },
   { key: 'requests', label: 'Order requests', Icon: ClipboardList },
   { key: 'customers', label: 'Customers', Icon: Users },
   { key: 'feedback', label: 'Feedback', Icon: Star },
@@ -84,6 +86,7 @@ export const Route = createFileRoute('/admin')({
     const { user, problem } = await getPortalSession()
     if (!user)
       throw redirect({ to: '/account', search: { next: location.href, session: problem } })
+    if (user.isWriter) throw redirect({ to: '/writers' })
     if (!user.isAdmin) {
       throw redirect({
         to: '/account',
@@ -169,6 +172,7 @@ function Admin() {
       {tab === 'admins' && canManageStaff && <StaffAdmins />}
       {tab === 'feedback' && <StaffFeedback />}
       {tab === 'campaigns' && <StaffCampaigns key={customer ?? 'all'} codes={discounts} customerId={customer} />}
+      {tab === 'writers' && <StaffWriters />}
       {tab === 'requests' && <StaffOrderRequests key={order ?? 'all'} code={order} />}
       {tab === 'profile' && <StaffProfile avatarId={avatarId} supportName={supportName} />}
       {tab === 'payment-test' && <StaffPaymentTest key={testRef ?? 'new'} reference={testRef} />}

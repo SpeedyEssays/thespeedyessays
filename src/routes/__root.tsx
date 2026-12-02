@@ -66,8 +66,9 @@ function RootDocument({ children }: { children: React.ReactNode }) {
   const showPublicChat = useLocation({
     select: ({ pathname, search }) =>
       pathname !== '/admin' &&
+      pathname !== '/writers' &&
       !(pathname === '/dashboard' && 'tab' in search && search.tab === 'chat') &&
-      !(pathname === '/account' && 'next' in search && typeof search.next === 'string' && /^\/admin(?:\?|$)/.test(search.next)),
+      !(pathname === '/account' && 'next' in search && typeof search.next === 'string' && /^\/(admin|writers)(?:\?|$)/.test(search.next)),
   })
   return (
     <html lang="en">

@@ -40,6 +40,8 @@ import {
   type OrderView,
 } from '@/lib/orders'
 import { assignmentTypeLabel, deadlines, formatOrderLength, formatUSD, orderServices } from '@/lib/pricing'
+import { StaffWriterOrder } from '@/components/staff-writer-order'
+import { CustomerWriterChat } from '@/components/writer-chat'
 import { orderLanguages, orderSoftware } from '@/lib/order-requirements'
 
 export function OrderPanel({
@@ -394,6 +396,7 @@ export function OrderPanel({
       {staff ? (
         <>
           {uploads}
+          <StaffWriterOrder key={order.code} code={order.code} onDeliveryChange={() => void router.invalidate()} />
           {deliveredFiles}
           {order.tip?.paidAt && (
             <p className="rounded-lg border bg-background p-4 text-sm font-medium">
@@ -436,6 +439,7 @@ export function OrderPanel({
             </TabsContent>
             <TabsContent forceMount hidden={tab !== 'messages'} value="messages" className="min-w-0">
               {messages}
+              {tab === 'messages' && <CustomerWriterChat key={order.code} code={order.code} />}
             </TabsContent>
             <TabsContent forceMount hidden={tab !== 'actions'} value="actions" className="min-w-0 space-y-4">
               <CustomerOrderRequests order={order} onChange={onRead} />

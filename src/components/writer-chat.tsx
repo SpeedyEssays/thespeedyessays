@@ -1,0 +1,107 @@
+import { useCallback, useState } from "react";
+import { MessageSquare } from "lucide-react";
+import { ChatThread } from "@/components/chat-thread";
+import { UnreadBadge } from "@/components/chat-indicators";
+import { Button } from "@/components/ui/button";
+import {
+  getCustomerWriterChat,
+  getWriterThread,
+  markWriterThreadRead,
+  sendWriterMessage,
+} from "@/lib/writers.functions";
+import { useInboxData } from "@/lib/use-inbox-data";
+import type { WriterChannel } from "@/lib/writers";
+
+export function WriterChat({
+  assignmentId,
+  channel,
+  sender,
+  writable = true,
+  onRead,
+}: {
+  assignmentId: string;
+  channel: WriterChannel;
+  sender: "writer" | "staff" | "client";
+  writable?: boolean;
+  onRead?: () => void;
+}) {
+  const load = useCallback(
+    () => getWriterThread({ data: { assignmentId, channel } }),
+    [assignmentId, channel],
+  );
+  const send = useCallback(
+    (body: string) =>
+      sendWriterMessage({ data: { assignmentId, channel, body } }),
+    [assignmentId, channel],
+  );
+  const markRead = useCallback(
+    (through: number) =>
+      markWriterThreadRead({ data: { assignmentId, channel, through } }),
+    [assignmentId, channel],
+  );
+  const watching = sender === "staff" && channel === "client";
+
+  return (
+    <ChatThread
+      key={assignmentId + ":" + channel}
+      load={load}
+      send={send}
+      ownSender={sender}
+      otherLabel={
+        sender === "writer"
+          ? channel === "team"
+            ? "Support"
+            : "Customer"
+          : "Writer"
+      }
+      senderLabels={
+        watching ? { writer: "Writer", client: "Customer" } : undefined
+      }
+      emptyText="No messages yet."
+      replyNotice={
+        writable
+          ? undefined
+          : watching
+            ? "Staff can review this conversation."
+            : "This conversation is read-only."
+      }
+      markRead={watching ? undefined : markRead}
+      onRead={onRead}
+    />
+  );
+}
+
+export function CustomerWriterChat({ code }: { code: string }) {
+  const load = useCallback(
+    () => getCustomerWriterChat({ data: { code } }),
+    [code],
+  );
+  const { data, refresh } = useInboxData(load, 12_000);
+  const [open, setOpen] = useState(false);
+  if (!data) return null;
+  return (
+    <section
+      aria-label="Writer messages"
+      className="space-y-3 rounded-xl border bg-card p-4"
+    >
+      <Button
+        type="button"
+        variant="outline"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <MessageSquare /> {open ? "Hide writer messages" : "Writer messages"}
+        <UnreadBadge count={data.unread} />
+      </Button>
+      {open && (
+        <WriterChat
+          assignmentId={data.assignmentId}
+          channel="client"
+          sender="client"
+          writable={data.writable}
+          onRead={refresh}
+        />
+      )}
+    </section>
+  );
+}
