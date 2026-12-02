@@ -7,6 +7,7 @@ export type GmailMessage = {
   subject: string;
   text: string;
   html?: string;
+  sender?: "writerswave";
 };
 
 const responseSchema = z.object({
@@ -31,9 +32,19 @@ type SenderResult =
   | "timed-out"
   | "transport-error";
 
-export function gmailSenderConfig(): SenderConfig | null {
-  const value = process.env.SPEEDYESSAYS_EMAIL_URL?.trim();
-  const secret = process.env.SPEEDYESSAYS_EMAIL_SECRET?.trim();
+export function gmailSenderConfig(
+  sender?: GmailMessage["sender"],
+): SenderConfig | null {
+  const value = (
+    sender === "writerswave"
+      ? process.env.WRITERSWAVE_EMAIL_URL
+      : process.env.SPEEDYESSAYS_EMAIL_URL
+  )?.trim();
+  const secret = (
+    sender === "writerswave"
+      ? process.env.WRITERSWAVE_EMAIL_SECRET
+      : process.env.SPEEDYESSAYS_EMAIL_SECRET
+  )?.trim();
   if (
     !value ||
     !secret ||

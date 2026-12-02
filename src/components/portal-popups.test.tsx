@@ -22,7 +22,10 @@ vi.mock("@/lib/account-client", () => ({
   readSupabaseAccountLink: vi.fn().mockResolvedValue(null),
   isGoogleSignInEnabled: vi.fn().mockResolvedValue(false),
 }));
-vi.mock("@/lib/supabase-config", () => ({ useSupabase: true }));
+vi.mock("@/lib/supabase-config", () => ({
+  useSupabase: true,
+  writersWaveDeployment: false,
+}));
 vi.mock("@/lib/identity.functions", () => ({ getPortalSession: vi.fn() }));
 vi.mock("@/lib/google-welcome.functions", () => ({
   sendGoogleWelcome: vi.fn(),

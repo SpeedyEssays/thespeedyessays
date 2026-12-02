@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { useSupabase } from '@/lib/supabase-config'
-import { logout } from '@/lib/account-client'
 import { Button } from '@/components/ui/button'
 
 export function SignOut() {
@@ -21,6 +20,7 @@ export function SignOut() {
         variant="ghost"
         onClick={async () => {
           try {
+            const { logout } = await import('@/lib/account-client')
             await logout()
             window.location.assign('/')
           } catch {

@@ -10,6 +10,7 @@ import {
   withOfferCampaignBinding,
   type OfferCampaignBinding,
 } from "./lib/offer-campaign.server";
+import { writerSiteRedirect } from "./lib/writer-origin.server";
 
 export { AuthEmailDelivery } from "./lib/auth-email-delivery.server";
 export { OfferCampaignDelivery } from "./lib/offer-campaign-delivery.server";
@@ -20,10 +21,13 @@ type Environment = {
   REUSE_DATABASE_CONNECTIONS?: boolean;
   OFFER_CAMPAIGN_DELIVERY?: OfferCampaignBinding;
   AUTH_EMAIL_DELIVERY?: AuthEmailBinding;
+  WRITERSWAVE_ORIGIN?: string;
 };
 
 export default {
   fetch(request: Request, env: Environment) {
+    const writerRedirect = writerSiteRedirect(request, env.WRITERSWAVE_ORIGIN);
+    if (writerRedirect) return writerRedirect;
     if (new URL(request.url).pathname === "/api/auth-email") {
       const delivery = env.AUTH_EMAIL_DELIVERY;
       return receiveAuthEmail(

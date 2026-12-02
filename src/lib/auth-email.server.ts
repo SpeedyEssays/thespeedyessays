@@ -7,6 +7,9 @@ import {
   gmailSenderConfig,
   type GmailMessage,
 } from "./gmail-sender.server";
+import { writerAccountMessage } from "./writer-account-email.server";
+import { writerSiteOrigin } from "./writer-origin.server";
+import { writerRegistrationPortal } from "./writers";
 
 const linkTemplates = {
   invite: [
@@ -49,8 +52,15 @@ const eventSchema = z.object({
   user: z.object({
     email: address,
     new_email: z.string().optional(),
+    app_metadata: z
+      .object({ roles: z.array(z.string()).optional() })
+      .optional()
+      .catch(undefined),
     user_metadata: z
-      .object({ full_name: z.string().optional() })
+      .object({
+        full_name: z.string().optional(),
+        registration_portal: z.string().optional().catch(undefined),
+      })
       .optional()
       .catch(undefined),
   }),
@@ -60,6 +70,7 @@ const eventSchema = z.object({
     token_hash: z.string().optional(),
     token_hash_new: z.string().optional(),
     old_email: z.string().optional(),
+    redirect_to: z.string().optional().catch(undefined),
   }),
 });
 
@@ -101,10 +112,16 @@ ${button}
   return { id: `auth:${id}`, to, subject, text, html };
 }
 
-function accountEmailLink(type: string, token: string, origin: string) {
+function accountEmailLink(
+  type: string,
+  token: string,
+  origin: string,
+  legacyWriter = false,
+) {
   if (!/^(?:pkce_)?[a-f0-9]{32,128}$/i.test(token))
     throw new Error("Invalid email token.");
   const link = new URL("/account", origin);
+  if (legacyWriter) link.searchParams.set("next", "/writers");
   link.hash = new URLSearchParams({ token_hash: token, type }).toString();
   return link.href;
 }
@@ -123,8 +140,152 @@ function linkMessage(
   });
 }
 
-function createMessages(body: string, id: string, origin: string) {
-  const { user, email_data: data } = eventSchema.parse(JSON.parse(body));
+type AuthEmailEvent = z.infer<typeof eventSchema>;
+
+function writerEmailEvent(
+  { user, email_data: data }: AuthEmailEvent,
+  origin: string,
+  writerOrigin: string | null,
+) {
+  const roles = user.app_metadata?.roles ?? [];
+  if (roles.length) return roles.includes("writer") && !roles.includes("admin");
+  if (
+    data.email_action_type !== "signup" ||
+    user.user_metadata?.registration_portal !== writerRegistrationPortal ||
+    !data.redirect_to ||
+    !URL.canParse(data.redirect_to)
+  )
+    return false;
+  // The signup event can contain the requested email metadata before the database
+  // trigger's app metadata is reflected in the payload. This selects mail copy only.
+  const redirect = new URL(data.redirect_to);
+  return (
+    redirect.pathname === "/account" &&
+    (redirect.origin === writerOrigin || redirect.origin === origin)
+  );
+}
+
+function createWriterMessages(
+  { user, email_data: data }: AuthEmailEvent,
+  id: string,
+  origin: string,
+  dedicated: boolean,
+) {
+  const type = data.email_action_type;
+  const create = (
+    subject: string,
+    description: string,
+    action?: { label: string; hash: string },
+    nextSteps?: string,
+    to = user.email,
+    suffix = "",
+  ) =>
+    writerAccountMessage({
+      id: id + suffix,
+      to,
+      name: user.user_metadata?.full_name,
+      subject,
+      description,
+      nextSteps,
+      dedicated,
+      action: action && {
+        label: action.label,
+        href: accountEmailLink(type, action.hash, origin, !dedicated),
+      },
+    });
+  const hash = data.token_hash ?? "";
+  if (type === "signup")
+    return [
+      create(
+        "Welcome to WritersWave",
+        "Confirm your email address to finish creating your writer account.",
+        { label: "Confirm email address", hash },
+        "The editorial team reviews new accounts after email confirmation. Once approved, you can browse assignments, submit work, and see your earnings.",
+      ),
+    ];
+  if (type === "email_change") {
+    const subject = "Confirm your WritersWave email change";
+    const description =
+      "Confirm this address to update the email on your writer account.";
+    const label = "Confirm email change";
+    const messages = [
+      create(
+        subject,
+        description,
+        { label, hash },
+        undefined,
+        address.parse(user.new_email),
+        ":new",
+      ),
+    ];
+    if (data.token_hash_new)
+      messages.push(
+        create(
+          subject,
+          description,
+          { label, hash: data.token_hash_new },
+          undefined,
+          user.email,
+          ":current",
+        ),
+      );
+    return messages;
+  }
+  if (type === "recovery")
+    return [
+      create(
+        "Reset your WritersWave password",
+        "Use this link to choose a new password for your writer account.",
+        { label: "Reset password", hash },
+      ),
+    ];
+  if (type === "invite")
+    return [
+      create(
+        "Your WritersWave invitation",
+        "Accept your invitation and set your password.",
+        { label: "Accept invitation", hash },
+      ),
+    ];
+  if (type === "magiclink")
+    return [
+      create(
+        "Sign in to WritersWave",
+        "Use this link to sign in to your writer account.",
+        { label: "Sign in", hash },
+      ),
+    ];
+  if (type === "reauthentication" && /^\d{4,12}$/.test(data.token ?? ""))
+    return [
+      create(
+        "Your WritersWave verification code",
+        "Your verification code is " + data.token + ". Keep this code private.",
+      ),
+    ];
+  if (Object.hasOwn(noticeTemplates, type)) {
+    const to =
+      type === "email_changed_notification"
+        ? (address.safeParse(data.old_email).data ?? user.email)
+        : user.email;
+    return [
+      create(
+        "WritersWave account security update",
+        noticeTemplates[type as keyof typeof noticeTemplates] +
+          " If you did not make this change, contact the WritersWave team.",
+        undefined,
+        undefined,
+        to,
+      ),
+    ];
+  }
+  throw new Error("Unsupported writer account email.");
+}
+
+function createMessages(
+  { user, email_data: data }: AuthEmailEvent,
+  id: string,
+  origin: string,
+) {
   const type = data.email_action_type;
   if (type === "signup") {
     return [
@@ -296,7 +457,20 @@ export async function receiveAuthEmail(
   }
   let emails: GmailMessage[];
   try {
-    emails = createMessages(body, id, origin);
+    const event = eventSchema.parse(JSON.parse(body));
+    const writerOrigin = writerSiteOrigin();
+    if (writerEmailEvent(event, origin, writerOrigin)) {
+      if (writerOrigin && !gmailSenderConfig("writerswave"))
+        return hookError(503, "WritersWave email is not configured.");
+      emails = createWriterMessages(
+        event,
+        id,
+        writerOrigin ?? origin,
+        Boolean(writerOrigin),
+      );
+    } else {
+      emails = createMessages(event, id, origin);
+    }
   } catch {
     return hookError(400, "Invalid account email request.");
   }

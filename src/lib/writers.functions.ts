@@ -54,6 +54,7 @@ import {
   writerOrderSummary,
   writerOrderSummaryFields,
   writerThreadAccess,
+  type WriterDb,
 } from "./writers.server";
 
 const orderInput = z.object({ code: z.string().trim().min(1).max(20) });
@@ -263,24 +264,17 @@ export const assignWriterOrder = createServerFn({ method: "POST" })
       if (current)
         throw new Error("A writer is already assigned to this order.");
       const now = new Date();
-      if (!availableWriterOrder(order, now))
-        throw new Error("Set a current order deadline before assigning.");
+      if (!writableWriterOrder(order.status))
+        throw new Error("This order is closed to writer assignments.");
+      if (customerDeadline(order) <= now)
+        throw new Error("Update the order deadline before assigning a writer.");
       await ensureActiveWriter(tx, data.writerId, true);
-      const [application] = await tx
-        .select({ writerId: writerApplications.writerId })
-        .from(writerApplications)
-        .where(
-          and(
-            eq(writerApplications.orderId, order.id),
-            eq(writerApplications.writerId, data.writerId),
-          ),
-        );
-      if (!application)
-        throw new Error("Select a writer who applied for this order.");
+      const [writer] = await activeWriterAccounts(tx, data.writerId);
+      if (!writer) throw new Error("Choose an approved writer account.");
       const [assignment] = await tx
         .insert(writerAssignments)
         .values({
-          writerId: application.writerId,
+          writerId: writer.id,
           orderId: order.id,
           assignedBy: context.user.id,
           feeCents: writerFeeCents(order.priceCents),
@@ -664,14 +658,24 @@ export const getStaffWriterOrder = createServerFn({ method: "GET" })
         .orderBy(desc(writerFiles.createdAt))
         .limit(50),
     ]);
-    const [profile, documents, extensions] = await Promise.all([
-      assignment ? getWriterProfile(assignment.writerId) : null,
-      assignment ? writerDocuments(db, assignment.id) : [],
-      assignment ? writerExtensionRequests(db, assignment.id) : [],
-    ]);
+    const now = new Date();
+    const assignmentIssue = !writableWriterOrder(order.status)
+      ? "closed"
+      : customerDeadline(order) <= now
+        ? "deadline"
+        : null;
+    const [profile, documents, extensions, eligibleWriters] = await Promise.all(
+      [
+        assignment ? getWriterProfile(assignment.writerId) : null,
+        assignment ? writerDocuments(db, assignment.id) : [],
+        assignment ? writerExtensionRequests(db, assignment.id) : [],
+        !assignment && !assignmentIssue ? activeWriterAccounts(db) : [],
+      ],
+    );
     return {
       applications,
-      available: availableWriterOrder(order, new Date()),
+      eligibleWriters,
+      assignmentIssue,
       paid: Boolean(order.paidAt),
       offerCents: writerFeeCents(order.priceCents),
       releaseAllowed:
@@ -694,6 +698,23 @@ export const getStaffWriterOrder = createServerFn({ method: "GET" })
       })),
     };
   });
+
+async function activeWriterAccounts(db: WriterDb, writerId?: string) {
+  const result = await db.execute<{
+    id: string;
+    name: string;
+    email: string;
+  }>(sql`
+    select w.user_id as id, w.name, a.email
+    from public.writer_profiles w join auth.users a on a.id::text = w.user_id
+    where w.status = 'active' and a.deleted_at is null
+      and a.email_confirmed_at is not null and a.raw_app_meta_data->'roles' ? 'writer'
+      and not (a.raw_app_meta_data->'roles' ? 'admin')
+      ${writerId ? sql`and w.user_id = ${writerId}` : sql``}
+    order by lower(w.name), w.user_id
+  `);
+  return result.rows;
+}
 
 export const listStaffWriters = createServerFn({ method: "GET" })
   .middleware([requireAdmin])

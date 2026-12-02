@@ -395,8 +395,8 @@ export function OrderPanel({
       </div>
       {staff ? (
         <>
-          {uploads}
           <StaffWriterOrder key={order.code} code={order.code} onDeliveryChange={() => void router.invalidate()} />
+          {uploads}
           {deliveredFiles}
           {order.tip?.paidAt && (
             <p className="rounded-lg border bg-background p-4 text-sm font-medium">

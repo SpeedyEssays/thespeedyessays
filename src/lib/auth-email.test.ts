@@ -24,7 +24,15 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllEnvs());
 
-function eventRequest(action: string, signed = true, userMetadata?: unknown) {
+function eventRequest(
+  action: string,
+  signed = true,
+  userMetadata?: unknown,
+  {
+    roles,
+    redirect = "https://untrusted.example.test/",
+  }: { roles?: string[]; redirect?: string } = {},
+) {
   const id = "msg_test";
   const timestamp = Math.floor(Date.now() / 1000);
   const body = JSON.stringify({
@@ -32,12 +40,13 @@ function eventRequest(action: string, signed = true, userMetadata?: unknown) {
       email: "old@example.test",
       new_email: "new@example.test",
       user_metadata: userMetadata,
+      app_metadata: roles ? { roles } : undefined,
     },
     email_data: {
       email_action_type: action,
       token_hash: firstHash,
       token_hash_new: secondHash,
-      redirect_to: "https://untrusted.example.test/",
+      redirect_to: redirect,
     },
   });
   const signature = createHmac("sha256", signed ? signingKey : "wrong")
@@ -53,6 +62,101 @@ function eventRequest(action: string, signed = true, userMetadata?: unknown) {
     body,
   });
 }
+
+it("queues a branded confirmation from the dedicated writer sender with the writer site's link", async () => {
+  vi.stubEnv("WRITERSWAVE_ORIGIN", "https://app.writerswave.example.test");
+  vi.stubEnv(
+    "WRITERSWAVE_EMAIL_URL",
+    "https://script.google.com/macros/s/writer/exec",
+  );
+  vi.stubEnv("WRITERSWAVE_EMAIL_SECRET", "b".repeat(64));
+  const enqueue =
+    vi.fn<(id: string, messages: GmailMessage[]) => Promise<void>>();
+  const response = await receiveAuthEmail(
+    eventRequest(
+      "signup",
+      true,
+      { full_name: "Morgan" },
+      { roles: ["writer"] },
+    ),
+    enqueue,
+  );
+  expect(response.status).toBe(200);
+  const mail = enqueue.mock.calls[0][1][0];
+  expect(mail).toMatchObject({
+    subject: "Welcome to WritersWave",
+    sender: "writerswave",
+  });
+  expect(mail.text).toContain(
+    "https://app.writerswave.example.test/account#token_hash=" +
+      firstHash +
+      "&type=signup",
+  );
+  expect(mail.html).toContain("What happens next");
+  expect(JSON.stringify(mail)).not.toMatch(
+    /SpeedyEssays|untrusted\.example\.test|Customer Portal/,
+  );
+});
+
+it("uses the writer recovery link and preserves the main site link for a staff recovery", async () => {
+  vi.stubEnv("WRITERSWAVE_ORIGIN", "https://app.writerswave.example.test");
+  vi.stubEnv(
+    "WRITERSWAVE_EMAIL_URL",
+    "https://script.google.com/macros/s/writer/exec",
+  );
+  vi.stubEnv("WRITERSWAVE_EMAIL_SECRET", "b".repeat(64));
+  const enqueue =
+    vi.fn<(id: string, messages: GmailMessage[]) => Promise<void>>();
+  const writer = await receiveAuthEmail(
+    eventRequest("recovery", true, {}, { roles: ["writer"] }),
+    enqueue,
+  );
+  const staff = await receiveAuthEmail(
+    eventRequest(
+      "recovery",
+      true,
+      { registration_portal: "writerswave" },
+      { roles: ["admin"] },
+    ),
+    enqueue,
+  );
+  expect([writer.status, staff.status]).toEqual([200, 200]);
+  expect(enqueue.mock.calls[0][1][0].text).toContain(
+    "https://app.writerswave.example.test/account#token_hash=",
+  );
+  expect(enqueue.mock.calls[1][1][0].text).toContain(
+    "https://orders.example.test/account#token_hash=",
+  );
+  expect(enqueue.mock.calls[1][1][0].sender).toBeUndefined();
+});
+
+it("brands a writer signup if the signed event arrives before the writer role is reflected", async () => {
+  vi.stubEnv("WRITERSWAVE_ORIGIN", "https://app.writerswave.example.test");
+  vi.stubEnv(
+    "WRITERSWAVE_EMAIL_URL",
+    "https://script.google.com/macros/s/writer/exec",
+  );
+  vi.stubEnv("WRITERSWAVE_EMAIL_SECRET", "b".repeat(64));
+  const enqueue =
+    vi.fn<(id: string, messages: GmailMessage[]) => Promise<void>>();
+  const metadata = { registration_portal: "writerswave" };
+  await receiveAuthEmail(
+    eventRequest("signup", true, metadata, {
+      redirect: "https://app.writerswave.example.test/account",
+    }),
+    enqueue,
+  );
+  await receiveAuthEmail(
+    eventRequest("signup", true, metadata, {
+      redirect: "https://another.example.test/account",
+    }),
+    enqueue,
+  );
+  expect(enqueue.mock.calls[0][1][0].subject).toBe("Welcome to WritersWave");
+  expect(enqueue.mock.calls[1][1][0].subject).toBe(
+    "Welcome to SpeedyEssays — confirm your email",
+  );
+});
 
 it("rejects a request with an invalid Supabase signature", async () => {
   const enqueue = vi.fn();

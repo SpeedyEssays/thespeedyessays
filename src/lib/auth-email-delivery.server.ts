@@ -90,9 +90,9 @@ export class AuthEmailDelivery {
       return;
     }
 
-    const config = gmailSenderConfig();
     const pending: GmailMessage[] = [];
     for (const message of delivery.messages) {
+      const config = gmailSenderConfig(message.sender);
       const result = config ? await sendGmail(config, message) : "unavailable";
       if (result !== "queued") {
         pending.push(message);

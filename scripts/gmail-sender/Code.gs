@@ -1,4 +1,5 @@
 const EMAIL_SECRET_PROPERTY = "SPEEDYESSAYS_EMAIL_SECRET";
+const EMAIL_SENDER_NAME = "SpeedyEssays";
 const SENT_PREFIX = "sent.";
 const REQUEST_WINDOW_SECONDS = 300;
 const SENT_RETENTION_MS = 24 * 60 * 60 * 1000;
@@ -112,7 +113,7 @@ function deliverEmail_(request, properties) {
       to: request.to,
       subject: request.subject,
       body: request.text,
-      name: "SpeedyEssays",
+      name: EMAIL_SENDER_NAME,
     };
     if (request.html) mail.htmlBody = request.html;
     MailApp.sendEmail(mail);

@@ -1,7 +1,8 @@
 import { toast } from "sonner";
 import { accountBlocked, sessionExpired } from "./portal-access";
+import { writersWaveDeployment } from "./supabase-config";
 
-const flashKey = "speedyessays.portal-success";
+const flashKey = writersWaveDeployment ? "writerswave.portal-success" : "speedyessays.portal-success";
 let redirecting = false;
 
 export function showPortalSuccessOnNextPage(message: string) {
@@ -31,6 +32,10 @@ export function handlePortalSessionError(error: unknown) {
       : error.message === sessionExpired
         ? "expired"
         : null;
+  if (problem && writersWaveDeployment && window.location.pathname === "/writers") {
+    window.location.replace("/account");
+    return true;
+  }
   if (!problem || !/^\/(dashboard|admin|order)$/.test(window.location.pathname))
     return false;
   if (!redirecting) {

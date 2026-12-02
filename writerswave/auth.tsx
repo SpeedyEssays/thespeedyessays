@@ -1,0 +1,397 @@
+import { useEffect, useState, type FormEvent } from "react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  LoaderCircle,
+  Mail,
+} from "lucide-react";
+import {
+  login,
+  logout,
+  readSupabaseAccountLink,
+  recoverPassword,
+  requestPasswordRecovery,
+  resendSignupConfirmation,
+  signup,
+  type AccountEmailLinkType,
+} from "@/lib/supabase-account";
+import { writerRegistrationPortal } from "@/lib/writers";
+import { getWriterAccess } from "./access.functions";
+import { WriterBrand } from "./brand";
+
+type Mode = "login" | "signup" | "forgot" | "resend";
+type Verification = { type: AccountEmailLinkType } | { userId: string };
+type Access = Awaited<ReturnType<typeof getWriterAccess>>;
+
+const screen = {
+  login: [
+    "Welcome back",
+    "Sign in to manage your writing assignments.",
+    "Sign in",
+  ],
+  signup: [
+    "Create your account",
+    "Join WritersWave and apply for writing assignments.",
+    "Create writer account",
+  ],
+  forgot: [
+    "Reset your password",
+    "Enter the email address on your writer account.",
+    "Send reset link",
+  ],
+  resend: [
+    "Confirm your email",
+    "Enter the email address you used to register.",
+    "Resend confirmation",
+  ],
+} as const;
+
+function explainFailure(error: unknown, mode: Mode) {
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? error.code
+      : "";
+  if (code === "invalid_credentials")
+    return "Check your email and password, then try again.";
+  if (code === "email_not_confirmed")
+    return "Confirm your email before signing in. You can request a new link below.";
+  if (code === "user_banned")
+    return "This account is blocked. Contact the WritersWave team.";
+  if (code === "weak_password")
+    return "Choose a stronger password with at least eight characters.";
+  if (
+    code === "over_email_send_rate_limit" ||
+    code === "over_request_rate_limit"
+  )
+    return "Too many requests. Wait a few minutes and try again.";
+  if (mode === "login") return "We couldn’t sign you in. Please try again.";
+  return "We couldn’t complete this request. Please try again in a moment.";
+}
+
+export function WriterAuth({ mode, initial }: { mode: Mode; initial: Access }) {
+  const [verification, setVerification] = useState<Verification | null>(null);
+  const [message, setMessage] = useState("");
+  const [problem, setProblem] = useState(
+    initial.status === "blocked"
+      ? "This account is blocked. Contact the WritersWave team."
+      : initial.status === "expired"
+        ? "Your session expired. Sign in to continue."
+        : "",
+  );
+  const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    void readSupabaseAccountLink()
+      .then(async (link) => {
+        if (!mounted) return;
+        if (link?.mode === "verify-email") setVerification({ type: link.type });
+        else if (link?.mode === "reset") {
+          if ((await getWriterAccess()).signedIn && mounted)
+            setVerification({ userId: link.userId });
+          else if (mounted) {
+            await logout().catch(() => {});
+            setProblem("A WritersWave account is required.");
+          }
+        } else if (
+          link?.mode === "signed-in" ||
+          (!link && initial.signedIn && mode === "login")
+        ) {
+          if ((await getWriterAccess()).signedIn)
+            window.location.replace("/writers");
+          else if (mounted) await logout().catch(() => {});
+        }
+      })
+      .catch(() => {
+        if (mounted)
+          setProblem(
+            "This link is invalid or has expired. Request a new link below.",
+          );
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [initial.signedIn, mode]);
+
+  async function confirm() {
+    setBusy(true);
+    setProblem("");
+    try {
+      const result = await readSupabaseAccountLink({ confirmEmailLink: true });
+      if (result?.mode === "email-change") {
+        setVerification(null);
+        setMessage(
+          result.pending
+            ? "Confirmation recorded. Check your other inbox for the second link."
+            : "Your email address was updated.",
+        );
+        return;
+      }
+      const access = await getWriterAccess();
+      if (!access.signedIn) {
+        await logout().catch(() => {});
+        setVerification(null);
+        setProblem("A WritersWave account is required.");
+      } else if (result?.mode === "reset") {
+        setVerification({ userId: result.userId });
+      } else if (result?.mode === "signed-in") {
+        window.location.replace("/writers");
+      } else {
+        throw new Error("Invalid link");
+      }
+    } catch {
+      setVerification(null);
+      setProblem(
+        "This link is invalid or has expired. Request a new link below.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setProblem("");
+    setMessage("");
+    const data = new FormData(event.currentTarget);
+    const email = String(data.get("email") ?? "").trim();
+    const password = String(data.get("password") ?? "");
+    try {
+      if (verification && "userId" in verification) {
+        if (!(await getWriterAccess()).signedIn)
+          throw new Error("Invalid session");
+        await recoverPassword(password, verification.userId);
+        await logout();
+        setVerification(null);
+        setMessage(
+          "Your password was changed. Sign in with your new password.",
+        );
+      } else if (mode === "login") {
+        await login(email, password);
+        const access = await getWriterAccess().catch(() => null);
+        if (!access?.signedIn) {
+          await logout().catch(() => {});
+          setProblem(
+            access?.status === "blocked"
+              ? "This account is blocked. Contact the WritersWave team."
+              : access
+                ? "Sign in with your WritersWave writer account."
+                : "We couldn’t verify your writer account. Please try again.",
+          );
+          return;
+        }
+        window.location.replace("/writers");
+      } else if (mode === "signup") {
+        const fullName = String(data.get("name") ?? "").trim();
+        if (!fullName) {
+          setProblem("Enter your full name.");
+          return;
+        }
+        await signup(email, password, {
+          full_name: fullName,
+          registration_portal: writerRegistrationPortal,
+        });
+        setMessage(
+          "Check your inbox for a WritersWave confirmation link. Once you confirm your email, the team will review your account.",
+        );
+      } else if (mode === "forgot") {
+        await requestPasswordRecovery(email);
+        setMessage(
+          "If a writer account matches this email, you’ll receive a password reset link.",
+        );
+      } else {
+        await resendSignupConfirmation(email);
+        setMessage(
+          "If this address is awaiting confirmation, you’ll receive a new email.",
+        );
+      }
+    } catch (error) {
+      setProblem(explainFailure(error, mode));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const reset = verification && "userId" in verification;
+  const verify = verification && "type" in verification;
+  const recovery = verify && verification.type === "recovery";
+  const [title, description, action] = reset
+    ? [
+        "Choose a new password",
+        "Use eight or more characters for your new password.",
+        "Save password",
+      ]
+    : verify
+      ? [
+          recovery ? "Reset your password" : "Confirm your email",
+          recovery
+            ? "Continue to choose a new password."
+            : "Verify your email to finish setting up your writer account.",
+          recovery ? "Continue" : "Confirm email address",
+        ]
+      : screen[mode];
+  const hasPassword = reset || mode === "login" || mode === "signup";
+
+  return (
+    <main className="ww-auth">
+      <section className="ww-auth-scene">
+        <WriterBrand />
+        <div className="ww-scene-copy">
+          <p className="ww-scene-title">
+            Your writing
+            <br />
+            workspace.
+          </p>
+          <p>
+            Find your next assignment, submit work for review, and track your
+            earnings.
+          </p>
+        </div>
+      </section>
+      <section className="ww-auth-content" aria-labelledby="writer-auth-title">
+        <div className="ww-mobile-brand">
+          <WriterBrand />
+        </div>
+        <div className="ww-auth-card">
+          {mode !== "login" && !verification && (
+            <a className="ww-return" href="/account">
+              <ArrowLeft size={16} /> Back to sign in
+            </a>
+          )}
+          {verify && (
+            <span className="ww-auth-icon">
+              <Mail size={23} aria-hidden="true" />
+            </span>
+          )}
+          <h1 id="writer-auth-title">{title}</h1>
+          <p className="ww-auth-description">{description}</p>
+          {problem && (
+            <div className="ww-alert ww-alert-error" role="alert">
+              <AlertCircle size={18} /> <span>{problem}</span>
+            </div>
+          )}
+          {message && (
+            <div className="ww-alert ww-alert-success" role="status">
+              <CheckCircle2 size={18} /> <span>{message}</span>
+            </div>
+          )}
+          {verify ? (
+            <button
+              className="ww-primary"
+              type="button"
+              onClick={() => void confirm()}
+              disabled={busy}
+            >
+              {busy && <LoaderCircle className="animate-spin" size={17} />}{" "}
+              {action}
+            </button>
+          ) : (
+            <form
+              key={reset ? "reset" : mode}
+              method="post"
+              onSubmit={(event) => void submit(event)}
+              className="ww-auth-form"
+            >
+              {!reset && mode === "signup" && (
+                <label className="ww-field">
+                  Full name
+                  <input
+                    name="name"
+                    autoComplete="name"
+                    maxLength={100}
+                    placeholder="Your full name"
+                    required
+                  />
+                </label>
+              )}
+              {!reset && (
+                <label className="ww-field">
+                  Email address
+                  <input
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    maxLength={254}
+                    placeholder="you@example.com"
+                    required
+                  />
+                </label>
+              )}
+              {hasPassword && (
+                <div className="ww-field">
+                  <div className="ww-password-label">
+                    <label htmlFor="writer-password">
+                      {reset ? "New password" : "Password"}
+                    </label>
+                    {mode === "login" && !reset && (
+                      <a href="/account?mode=forgot">Forgot password?</a>
+                    )}
+                  </div>
+                  <div className="ww-password">
+                    <input
+                      id="writer-password"
+                      name="password"
+                      type={showPassword ? "text" : "password"}
+                      autoComplete={
+                        mode === "login" && !reset
+                          ? "current-password"
+                          : "new-password"
+                      }
+                      minLength={mode === "login" && !reset ? undefined : 8}
+                      maxLength={128}
+                      placeholder={
+                        mode === "login" && !reset
+                          ? "Your password"
+                          : "At least 8 characters"
+                      }
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      aria-label={
+                        showPassword ? "Hide password" : "Show password"
+                      }
+                      aria-pressed={showPassword}
+                    >
+                      {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
+                </div>
+              )}
+              <button className="ww-primary" type="submit" disabled={busy}>
+                {busy && <LoaderCircle className="animate-spin" size={17} />}{" "}
+                {busy ? "Please wait…" : action}
+              </button>
+            </form>
+          )}
+          {!verification && (
+            <div className="ww-auth-links">
+              {mode === "login" ? (
+                <p>
+                  New to WritersWave?{" "}
+                  <a href="/account?signup=true">Create an account</a>
+                </p>
+              ) : (
+                <p>
+                  Already have an account? <a href="/account">Sign in</a>
+                </p>
+              )}
+              {mode !== "resend" && (
+                <a href="/account?mode=resend">Resend confirmation email</a>
+              )}
+              {problem && mode === "login" && (
+                <a href="/account?mode=forgot">Request a password reset</a>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+    </main>
+  );
+}

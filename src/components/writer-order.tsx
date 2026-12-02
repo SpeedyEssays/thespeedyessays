@@ -1,7 +1,7 @@
 import { type FormEvent, useCallback, useRef, useState } from "react";
 import { Clock, Download, FileUp } from "lucide-react";
 import { LocalTime } from "@/components/local-time";
-import { WriterDocuments } from "@/components/staff-writer-order";
+import { WriterDocuments } from "@/components/writer-documents";
 import { WriterChat } from "@/components/writer-chat";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

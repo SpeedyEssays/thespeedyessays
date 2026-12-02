@@ -6,7 +6,7 @@ import {
 } from '@tanstack/react-start/server'
 import { getUser as getNetlifyUser } from '@netlify/identity'
 import { createServerClient } from '@supabase/ssr'
-import { supabaseConfig, useSupabase } from './supabase-config'
+import { supabaseConfig, useSupabase, writersWaveDeployment } from './supabase-config'
 import { supportNameInput } from './support-name'
 import type { PortalSessionProblem } from './portal-access'
 
@@ -57,6 +57,8 @@ export async function readPortalSession(): Promise<PortalSession> {
   const { id, email, user_metadata, app_metadata } = data.user
   const roles = Array.isArray(app_metadata.roles) ? app_metadata.roles : []
   const isAdmin = roles.includes('admin')
+  const isWriter = roles.includes('writer')
+  if (writersWaveDeployment && (!isWriter || isAdmin)) return { user: null }
   const supportName = supportNameInput.safeParse(app_metadata.support_name)
   return { user: {
     id,
@@ -66,7 +68,7 @@ export async function readPortalSession(): Promise<PortalSession> {
         ? user_metadata.full_name
         : null,
     isAdmin,
-    isWriter: roles.includes('writer'),
+    isWriter,
     canManageStaff: isAdmin && roles.includes('staff_manager'),
     supportName: isAdmin && supportName.success ? supportName.data : null,
   } }
@@ -111,4 +113,21 @@ export async function signOutBrowserSession() {
       deleteCookie(name, { path: '/', secure: true, sameSite: 'lax' })
     }
   }
+}
+
+export async function signOutRequest(request: Request) {
+  const headers = { 'Cache-Control': 'private, no-store' }
+  if (!useSupabase) return new Response(null, { status: 404, headers })
+  if (request.headers.get('origin') !== new URL(request.url).origin) {
+    return new Response(null, { status: 403, headers })
+  }
+  try {
+    await signOutBrowserSession()
+  } catch {
+    // The browser cookies are cleared even if the upstream revoke fails.
+  }
+  return new Response(null, {
+    status: 303,
+    headers: { ...headers, Location: '/' },
+  })
 }

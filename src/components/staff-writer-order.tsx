@@ -2,11 +2,11 @@ import { useCallback, useState } from "react";
 import { ArrowDownToLine, UsersRound } from "lucide-react";
 import { LocalTime } from "@/components/local-time";
 import { WriterChat } from "@/components/writer-chat";
+import { WriterDocuments } from "@/components/writer-documents";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { stageReviewedWriterFile } from "@/lib/files.functions";
-import { formatBytes } from "@/lib/orders";
 import { formatUSD } from "@/lib/pricing";
 import { useInboxData } from "@/lib/use-inbox-data";
 import {
@@ -15,7 +15,7 @@ import {
   releaseWriterOrder,
   reviewWriterExtension,
 } from "@/lib/writers.functions";
-import { writerFileLabels, type WriterFileKind } from "@/lib/writers";
+import type { WriterFileKind } from "@/lib/writers";
 
 export function StaffWriterOrder({
   code,
@@ -34,6 +34,7 @@ export function StaffWriterOrder({
   const [notice, setNotice] = useState("");
   const [release, setRelease] = useState(false);
   const [showMessages, setShowMessages] = useState(false);
+  const [selectedWriter, setSelectedWriter] = useState("");
 
   async function run(action: () => Promise<unknown>, message: string) {
     if (busy) return;
@@ -57,6 +58,14 @@ export function StaffWriterOrder({
   }
 
   const assignment = data?.assigned;
+  const eligibleIds = new Set(data?.eligibleWriters.map((writer) => writer.id));
+  function assign(writerId: string) {
+    void run(async () => {
+      await assignWriterOrder({ data: { code, writerId } });
+      onDeliveryChange();
+    }, "Writer assigned.");
+  }
+
   function stageFile(file: { id: string; kind: WriterFileKind }) {
     void run(
       async () => {
@@ -282,11 +291,64 @@ export function StaffWriterOrder({
                 <Badge variant="outline">Order awaiting payment</Badge>
               )}
             </div>
-            {!data.available && (
+            {data.assignmentIssue ? (
               <p className="text-sm text-muted-foreground">
-                This order is closed to new applications.
+                {data.assignmentIssue === "deadline"
+                  ? "Update this order’s deadline before assigning a writer."
+                  : "This order’s status does not allow new assignments."}
               </p>
+            ) : data.eligibleWriters.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Approve a confirmed writer in{" "}
+                <a
+                  href="/admin?tab=writers"
+                  className="font-medium underline underline-offset-4"
+                >
+                  Writers → Writer accounts
+                </a>{" "}
+                to assign this order.
+              </p>
+            ) : (
+              <form
+                className="space-y-2 rounded-lg border bg-background p-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (eligibleIds.has(selectedWriter)) assign(selectedWriter);
+                }}
+              >
+                <label
+                  htmlFor="assign-writer-account"
+                  className="text-sm font-semibold"
+                >
+                  Assign an approved writer
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <select
+                    id="assign-writer-account"
+                    className="min-h-9 min-w-0 flex-1 rounded-md border bg-card px-3 text-sm"
+                    value={
+                      eligibleIds.has(selectedWriter) ? selectedWriter : ""
+                    }
+                    onChange={(event) => setSelectedWriter(event.target.value)}
+                  >
+                    <option value="">Choose a writer</option>
+                    {data.eligibleWriters.map((writer) => (
+                      <option value={writer.id} key={writer.id}>
+                        {writer.name} · {writer.email}
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    size="sm"
+                    type="submit"
+                    disabled={busy || !eligibleIds.has(selectedWriter)}
+                  >
+                    Assign writer
+                  </Button>
+                </div>
+              </form>
             )}
+            <h4 className="text-sm font-semibold">Applicants</h4>
             {data.applications.length === 0 && (
               <p className="text-sm text-muted-foreground">
                 No applications yet.
@@ -301,18 +363,8 @@ export function StaffWriterOrder({
                 <Button
                   type="button"
                   size="sm"
-                  disabled={
-                    busy || !data.available || writer.status !== "active"
-                  }
-                  onClick={() =>
-                    void run(
-                      () =>
-                        assignWriterOrder({
-                          data: { code, writerId: writer.writerId },
-                        }),
-                      "Writer assigned.",
-                    )
-                  }
+                  disabled={busy || !eligibleIds.has(writer.writerId)}
+                  onClick={() => assign(writer.writerId)}
                 >
                   {writer.status === "active"
                     ? "Assign writer"
@@ -330,71 +382,6 @@ export function StaffWriterOrder({
           label="Previous writer submissions"
         />
       )}
-    </section>
-  );
-}
-
-export function WriterDocuments({
-  label,
-  files,
-  onStage,
-  busy = false,
-}: {
-  label: string;
-  files: Array<{
-    id: string;
-    name: string;
-    kind: WriterFileKind;
-    size: number;
-    at: string;
-    writer?: string;
-  }>;
-  onStage?: (file: { id: string; kind: WriterFileKind }) => void;
-  busy?: boolean;
-}) {
-  return (
-    <section className="space-y-2" aria-label={label}>
-      <h4 className="text-sm font-semibold">{label}</h4>
-      {files.length === 0 && (
-        <p className="text-sm text-muted-foreground">No files submitted yet.</p>
-      )}
-      {files.map((file) => (
-        <div
-          key={file.id}
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-white p-3 text-sm"
-        >
-          <div className="min-w-0">
-            <p className="break-all font-medium">{file.name}</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {writerFileLabels[file.kind]} · {formatBytes(file.size)} ·{" "}
-              <LocalTime at={file.at} />
-              {file.writer && " · " + file.writer}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" asChild>
-              <a href={"/api/writer-files/" + file.id}>
-                <ArrowDownToLine /> Download
-              </a>
-            </Button>
-            {onStage && (
-              <Button
-                size="sm"
-                type="button"
-                variant="outline"
-                disabled={busy}
-                onClick={() => onStage(file)}
-              >
-                {file.kind === "final"
-                  ? "Prepare final copy"
-                  : file.kind === "draft"
-                    ? "Share draft"
-                    : "Share material"}
-              </Button>
-            )}
-          </div>
-        </div>
-      ))}
     </section>
   );
 }
