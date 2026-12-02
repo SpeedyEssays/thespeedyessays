@@ -337,6 +337,7 @@ export function OrderPanel({
         ownSender={staff ? 'support' : 'client'}
         ownLabel={staff ? 'Support' : 'You'}
         otherLabel={staff ? 'Customer' : 'Support'}
+        typingTarget={{ scope: 'order', id: order.code }}
         emptyText="No messages on this order yet."
         replyNotice={replyNotice}
       />

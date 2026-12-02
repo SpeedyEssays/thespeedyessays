@@ -7,7 +7,85 @@ import {
 } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { messageBody } from "@/lib/chat-message";
+import { readChatTyping, updateChatTyping } from "@/lib/chat.functions";
 import { ChatThread } from "./chat-thread";
+
+vi.mock("@/lib/chat.functions", () => ({
+  readChatTyping: vi.fn(),
+  updateChatTyping: vi.fn(),
+}));
+
+it.each([
+  ["client", "Support", { scope: "order", id: "SE-48001" }],
+  [
+    "agent",
+    "Customer",
+    { scope: "website", id: "d7529423-91d4-4127-8c31-106641f9c710" },
+  ],
+] as const)(
+  "shows the other side typing and clears the %s typing signal on send",
+  async (ownSender, otherLabel, target) => {
+    class VisibleConversation {
+      constructor(private readonly notify: IntersectionObserverCallback) {}
+
+      observe() {
+        this.notify(
+          [
+            {
+              isIntersecting: true,
+              intersectionRatio: 1,
+            } as IntersectionObserverEntry,
+          ],
+          this as unknown as IntersectionObserver,
+        );
+      }
+
+      disconnect() {}
+    }
+
+    vi.stubGlobal("IntersectionObserver", VisibleConversation);
+    vi.mocked(readChatTyping).mockClear().mockResolvedValue(5000);
+    vi.mocked(updateChatTyping).mockClear().mockResolvedValue(undefined);
+    const send = vi.fn().mockResolvedValue(undefined);
+    const load = async () => [];
+    const markRead = vi.fn().mockResolvedValue(undefined);
+    const { unmount } = render(
+      <ChatThread
+        load={load}
+        send={send}
+        ownSender={ownSender}
+        markRead={markRead}
+        otherLabel={otherLabel}
+        emptyText="No messages"
+        typingTarget={target}
+      />,
+    );
+    try {
+      expect(
+        await screen.findByText(`${otherLabel} is typing…`),
+      ).toHaveAttribute("role", "status");
+      expect(readChatTyping).toHaveBeenCalledWith({ data: target });
+      const input = screen.getByRole("textbox", { name: "Message" });
+      fireEvent.change(input, { target: { value: "First draft" } });
+      fireEvent.change(input, { target: { value: "First draft continues" } });
+      expect(updateChatTyping).toHaveBeenCalledExactlyOnceWith({
+        data: { ...target, composerId: expect.any(String), active: true },
+      });
+      const composerId =
+        vi.mocked(updateChatTyping).mock.calls[0][0].data.composerId;
+      fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+      await waitFor(() =>
+        expect(updateChatTyping).toHaveBeenLastCalledWith({
+          data: { ...target, composerId, active: false },
+        }),
+      );
+      expect(send).toHaveBeenCalledWith("First draft continues");
+    } finally {
+      unmount();
+      vi.unstubAllGlobals();
+    }
+  },
+);
 
 const fileNotice = {
   id: 1,

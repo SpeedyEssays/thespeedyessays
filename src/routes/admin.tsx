@@ -678,6 +678,7 @@ function SupportConversation({
       removeReply={(messageId) => removeWebsiteReply({ data: { id, messageId } })}
       ownLabel="Support"
       otherLabel={customer ? 'Customer' : 'Visitor'}
+      typingTarget={{ scope: 'website', id }}
       emptyText="No messages yet."
       replyNotice={closed ? 'This conversation has ended.' : supportName ? undefined : supportNameRequired}
     />

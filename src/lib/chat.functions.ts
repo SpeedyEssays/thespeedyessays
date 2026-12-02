@@ -7,6 +7,7 @@ import { getDb } from '../../db'
 import {
   chatConversations,
   chatMessages,
+  chatTyping,
   customerPresence,
   customerNotifications,
   customerProfiles,
@@ -22,6 +23,7 @@ import { saveChatAttachment } from './chat-files.server'
 import { requireAdmin, requireCustomer } from './identity.functions'
 import { accountBlocked, staffAccountOnly } from './portal-access'
 import { orderCode } from './orders'
+import { findAccessibleOrder } from './order-records'
 import { readPortalSession, supportChatCookie } from './session.server'
 import { supportNameRequired } from './support-name'
 import { chatStillVisible } from './website-chat'
@@ -221,6 +223,70 @@ export const endSupportChat = createServerFn({ method: 'POST' })
   .middleware([requireAdmin])
   .validator(staffThread)
   .handler(({ data }) => endChat(data.id))
+
+const typingTarget = z.object({
+  scope: z.enum(['website', 'order']),
+  id: z.string().min(1).max(36),
+}).refine(({ scope, id }) => scope === 'website' ? z.uuid().safeParse(id).success : id.length <= 20)
+
+export type ChatTypingTarget = z.infer<typeof typingTarget>
+
+async function typingThread({ scope, id }: ChatTypingTarget) {
+  const { user, problem } = await readPortalSession()
+  if (problem) return null
+  const side = user?.isAdmin ? 'support' : 'customer'
+
+  if (scope === 'order') {
+    const order = user && await findAccessibleOrder(id, user)
+    return order ? { scope, threadId: String(order.id), side } : null
+  }
+
+  const [conversation] = user?.isAdmin
+    ? await getDb().select({ id: chatConversations.id }).from(chatConversations)
+      .where(and(eq(chatConversations.id, id), eq(chatConversations.closed, false))).limit(1)
+    : [await visitorConversation(user?.id)]
+  if (conversation?.id !== id || ('closed' in conversation && conversation.closed)) return null
+  return { scope, threadId: id, side }
+}
+
+const typingExpiresMs = 5000
+
+export const readChatTyping = createServerFn({ method: 'GET' })
+  .validator(typingTarget)
+  .handler(async ({ data }) => {
+    const thread = await typingThread(data)
+    if (!thread) return 0
+    const [peer] = await getDb().select({ activeUntil: chatTyping.expiresAt }).from(chatTyping)
+      .where(and(
+        eq(chatTyping.scope, thread.scope),
+        eq(chatTyping.threadId, thread.threadId),
+        eq(chatTyping.side, thread.side === 'support' ? 'customer' : 'support'),
+      ))
+    return peer ? Math.max(0, peer.activeUntil.getTime() - Date.now()) : 0
+  })
+
+export const updateChatTyping = createServerFn({ method: 'POST' })
+  .validator(typingTarget.safeExtend({ composerId: z.uuid(), active: z.boolean() }))
+  .handler(async ({ data }) => {
+    const thread = await typingThread(data)
+    if (!thread) return
+    const { composerId, active } = data
+    const db = getDb()
+    if (active) {
+      const values = { composerId, expiresAt: new Date(Date.now() + typingExpiresMs) }
+      await db.insert(chatTyping).values({ ...thread, ...values }).onConflictDoUpdate({
+        target: [chatTyping.scope, chatTyping.threadId, chatTyping.side],
+        set: values,
+      })
+    } else {
+      await db.delete(chatTyping).where(and(
+        eq(chatTyping.scope, thread.scope),
+        eq(chatTyping.threadId, thread.threadId),
+        eq(chatTyping.side, thread.side),
+        eq(chatTyping.composerId, composerId),
+      ))
+    }
+  })
 
 async function markChatRead(
   conversationId: string,

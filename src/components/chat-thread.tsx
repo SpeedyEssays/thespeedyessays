@@ -4,7 +4,9 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { customerGreeting, supportSenderLabel, withoutCustomerGreeting } from '@/lib/customer-greeting'
 import type { ChatAttachment, ChatAttachmentDraft } from '@/lib/chat-message'
+import type { ChatTypingTarget } from '@/lib/chat.functions'
 import { checkOrderFile, formatBytes, orderFileAccept } from '@/lib/orders'
+import { useChatTyping } from '@/lib/use-chat-typing'
 import { MessageTime } from './local-time'
 import { RemoveFromPortal } from './remove-from-portal'
 import { StaffAvatar } from './staff-avatar'
@@ -44,6 +46,7 @@ export function ChatThread({
   otherLabel,
   emptyText,
   replyNotice,
+  typingTarget,
   canAttach = false,
 }: {
   load?: () => Promise<ChatMessage[]>
@@ -57,6 +60,7 @@ export function ChatThread({
   otherLabel: string
   emptyText: string
   replyNotice?: string
+  typingTarget?: ChatTypingTarget
   canAttach?: boolean
 }) {
   const composingAsSupport = ownSender === 'agent' || ownSender === 'support'
@@ -72,6 +76,7 @@ export function ChatThread({
   const [pollError, setLoadError] = useState(false)
   const loadError = feed?.error ?? pollError
   const [inView, setInView] = useState(false)
+  const { noteTyping, peerTyping } = useChatTyping(replyNotice ? undefined : typingTarget, inView)
   const [readError, setReadError] = useState(false)
   const [reading, setReading] = useState(false)
   const [markedThrough, setMarkedThrough] = useState(0)
@@ -161,6 +166,7 @@ export function ChatThread({
   async function submit(event: FormEvent) {
     event.preventDefault()
     if ((!draft && !attachment) || pending) return
+    noteTyping(false)
     setPending(true)
     setSendError(false)
     try {
@@ -251,6 +257,16 @@ export function ChatThread({
           })}
         </ol>
       </div>
+      {peerTyping && (
+        <p role="status" className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+          <span aria-hidden="true" className="flex items-center gap-1">
+            <span className="size-1.5 animate-bounce rounded-full bg-current motion-reduce:animate-none" />
+            <span className="size-1.5 animate-bounce rounded-full bg-current [animation-delay:120ms] motion-reduce:animate-none" />
+            <span className="size-1.5 animate-bounce rounded-full bg-current [animation-delay:240ms] motion-reduce:animate-none" />
+          </span>
+          {otherLabel} is typing…
+        </p>
+      )}
       {markRead && unreadThrough && unreadThrough > markedThrough && lastMessageId && (
         <Button
           type="button"
@@ -288,7 +304,12 @@ export function ChatThread({
             className="max-h-48 overflow-y-auto"
             rows={2}
             value={body}
-            onChange={(event) => setBody(event.target.value)}
+            onChange={(event) => {
+              const value = event.currentTarget.value
+              setBody(value)
+              noteTyping(!pending && Boolean(value.trim()))
+            }}
+            onBlur={() => noteTyping(false)}
             required={!attachment}
           />
           {attachment && (

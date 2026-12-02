@@ -8,6 +8,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   serial,
   text,
   timestamp,
@@ -351,6 +352,22 @@ export const chatMessages = pgTable(
     index('chat_messages_unread_idx')
       .on(t.sender, t.conversationId)
       .where(sql`${t.readAt} is null`),
+  ],
+)
+
+export const chatTyping = pgTable.withRLS(
+  'chat_typing',
+  {
+    scope: text().notNull(),
+    threadId: text('thread_id').notNull(),
+    side: text().notNull(),
+    composerId: uuid('composer_id').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.scope, t.threadId, t.side] }),
+    check('chat_typing_scope_valid', sql`${t.scope} in ('order', 'website')`),
+    check('chat_typing_side_valid', sql`${t.side} in ('customer', 'support')`),
   ],
 )
 

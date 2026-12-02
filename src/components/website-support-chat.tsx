@@ -21,10 +21,12 @@ export function SupportChatPanel({
   inbox,
   onRead,
   canAttach = false,
+  active = true,
 }: {
   inbox: ReturnType<typeof useWebsiteSupportChat>;
   onRead?: () => void;
   canAttach?: boolean;
+  active?: boolean;
 }) {
   const { data, error, refresh } = inbox;
   const [endedId, setEndedId] = useState<string | null>(null);
@@ -73,6 +75,7 @@ export function SupportChatPanel({
         onRead={onRead}
         ownSender="visitor"
         otherLabel="Support"
+        typingTarget={active && id ? { scope: "website", id } : undefined}
         emptyText={supportGreeting}
         replyNotice={
           closed

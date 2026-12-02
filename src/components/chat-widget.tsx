@@ -52,7 +52,7 @@ export function VisitorChat({ identity, initialHistory, canAttach, onRead }: {
         />}
       </div>
       <div id="chat-team" hidden={mode !== 'support'}>
-        <SupportChatPanel inbox={inbox} canAttach={canAttach} onRead={onRead} />
+        <SupportChatPanel inbox={inbox} canAttach={canAttach} onRead={onRead} active={mode === 'support'} />
       </div>
     </div>
   )
