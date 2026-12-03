@@ -1,4 +1,10 @@
-import { type FormEvent, useCallback, useRef, useState } from "react";
+import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { CircleDollarSign, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { LocalTime } from "@/components/local-time";
@@ -43,11 +49,13 @@ function money(cents: number) {
 export function WriterFinancialOverview({
   initialTab = "current",
   pendingCents,
+  financeRevision,
   onChange,
   onSupport,
 }: {
   initialTab?: "current" | "accounts";
   pendingCents: number;
+  financeRevision: number;
   onChange: () => void;
   onSupport: () => void;
 }) {
@@ -56,6 +64,12 @@ export function WriterFinancialOverview({
     15_000,
   );
   const [tab, setTab] = useState<string>(initialTab);
+  const lastFinanceRevision = useRef(financeRevision);
+  useEffect(() => {
+    if (lastFinanceRevision.current === financeRevision) return;
+    lastFinanceRevision.current = financeRevision;
+    refresh();
+  }, [financeRevision, refresh]);
 
   return (
     <section className="space-y-4">
@@ -68,7 +82,7 @@ export function WriterFinancialOverview({
               aria-hidden="true"
             />
             <div>
-              <p className="text-xs font-semibold">Balance</p>
+              <p className="text-xs font-semibold">Available balance</p>
               <p className="text-xl font-bold tabular-nums">
                 {money(data.balance)}
               </p>
@@ -157,6 +171,10 @@ function WriterCurrent({
   const eligible = balance >= minimumWriterPayout && confirmedMethod !== null;
   const earnings = current.reduce(
     (total, row) => (row.kind === "earning" ? total + row.cents : total),
+    0,
+  );
+  const tips = current.reduce(
+    (total, row) => (row.kind === "tip" ? total + row.cents : total),
     0,
   );
   const bonuses = current.reduce(
@@ -312,10 +330,11 @@ function WriterCurrent({
       </section>
       <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <h2 className="font-sans text-lg font-bold">Current statement</h2>
-        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
           {[
             ["Carried forward", openingCents],
             ["Order earnings", earnings],
+            ["Customer tips", tips],
             ["Bonuses", bonuses],
             ["Net fines", fines],
           ].map(([label, cents]) => (

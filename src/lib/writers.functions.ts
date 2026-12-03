@@ -46,7 +46,6 @@ import {
 } from "./writers";
 import {
   assignedWriterMaterials,
-  availableWriterOrder,
   customerDeadline,
   ensureActiveWriter,
   findLiveAssignment,
@@ -125,7 +124,7 @@ export const getWriterWorkspace = createServerFn({ method: "GET" })
             eq(writerApplications.writerId, writerId),
           ),
         )
-        .where(marketOrderFilter(db, now))
+        .where(marketOrderFilter(db))
         .orderBy(
           sql`${writerApplications.appliedAt} desc nulls last`,
           desc(orders.createdAt),
@@ -153,7 +152,8 @@ export const getWriterWorkspace = createServerFn({ method: "GET" })
         .orderBy(desc(writerAssignments.assignedAt)),
       db
         .select({
-          delivered: sql<number>`coalesce(sum(case when ${orders.status} = 'completed' and ${orders.paidAt} is not null then ${writerAssignments.feeCents} else 0 end), 0)::float8`,
+          delivered: sql<number>`coalesce(sum(${writerAssignments.feeCents})
+            filter (where ${orders.status} = 'completed' and ${orders.approvedAt} is null), 0)::float8`,
         })
         .from(writerAssignments)
         .innerJoin(orders, eq(orders.id, writerAssignments.orderId))
@@ -251,7 +251,7 @@ export const getWriterWorkOrder = createServerFn({ method: "GET" })
     if (
       assignment
         ? assignment.writerId !== context.user.id
-        : !availableWriterOrder(order, now)
+        : !writableWriterOrder(order.status)
     )
       throw new Error("This order is no longer available to you.");
 
@@ -316,7 +316,7 @@ export const applyForWriterOrder = createServerFn({ method: "POST" })
       const order = await readOrderByCode(tx, data.code, true);
       await ensureActiveWriter(tx, context.user.id, true);
       if (
-        !availableWriterOrder(order, new Date()) ||
+        !writableWriterOrder(order.status) ||
         (await findLiveAssignment(tx, order.id))
       )
         throw new Error("This order is no longer open for applications.");
@@ -342,8 +342,6 @@ export const assignWriterOrder = createServerFn({ method: "POST" })
       const now = new Date();
       if (!writableWriterOrder(order.status))
         throw new Error("This order is closed to writer assignments.");
-      if (customerDeadline(order) <= now)
-        throw new Error("Update the order deadline before assigning a writer.");
       await ensureActiveWriter(tx, data.writerId, true);
       const [writer] = await activeWriterAccounts(tx, data.writerId);
       if (!writer) throw new Error("Choose an approved writer account.");
@@ -393,13 +391,8 @@ export const respondToWriterOffer = createServerFn({ method: "POST" })
       if (assignment.releasedAt || assignment.decision !== "offered")
         throw new Error("This offer has already been answered or withdrawn.");
       const now = new Date();
-      if (
-        data.decision === "accepted" &&
-        (!availableWriterOrder(order, now) || assignment.dueAt <= now)
-      )
-        throw new Error(
-          "This offer’s deadline has passed or the order has changed. Contact Support about a new deadline.",
-        );
+      if (data.decision === "accepted" && !writableWriterOrder(order.status))
+        throw new Error("This order is closed to writer assignments.");
 
       await tx
         .update(writerAssignments)
@@ -621,7 +614,7 @@ export const reviewWriterExtension = createServerFn({ method: "POST" })
         await ensureActiveWriter(tx, assignment.writerId, true);
         if (
           assignment.releasedAt ||
-          !availableWriterOrder(order, now) ||
+          !writableWriterOrder(order.status) ||
           request.requestedDueAt <= now ||
           request.requestedDueAt > customerDeadline(order) ||
           request.requestedDueAt <= assignment.dueAt
@@ -863,11 +856,7 @@ export const getStaffWriterOrder = createServerFn({ method: "GET" })
           .limit(10),
       ]);
     const now = new Date();
-    const assignmentIssue = !writableWriterOrder(order.status)
-      ? "closed"
-      : customerDeadline(order) <= now
-        ? "deadline"
-        : null;
+    const assignmentIssue = writableWriterOrder(order.status) ? null : "closed";
     const [profile, documents, extensions, eligibleWriters] = await Promise.all(
       [
         assignment ? getWriterProfile(assignment.writerId) : null,
@@ -880,6 +869,7 @@ export const getStaffWriterOrder = createServerFn({ method: "GET" })
       applications,
       eligibleWriters,
       assignmentIssue,
+      overdue: !assignmentIssue && customerDeadline(order) <= now,
       paid: Boolean(order.paidAt),
       offerCents: writerFeeCents(order.priceCents),
       releaseAllowed:

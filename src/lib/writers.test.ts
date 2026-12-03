@@ -44,7 +44,7 @@ describe("WritersWave order projection", () => {
     };
     const offer = writerOrderSummary(order, now);
     expect(offer.feeCents).toBe(4_001);
-    expect(offer.estimatedPrice).toBe(true);
+    expect(offer).not.toHaveProperty("paidAt");
     expect(offer.turnaroundMs).toBe(7_200_000);
     expect(offer).not.toHaveProperty("clientEmail");
     expect(offer).not.toHaveProperty("clientName");
@@ -83,6 +83,51 @@ describe("WritersWave order projection", () => {
       writerDeadline: "2026-12-02T11:00:00.000Z",
       turnaroundMs: null,
     });
+  });
+
+  it("keeps open orders overdue before and after a writer accepts the assignment", () => {
+    const missedDeadline = new Date("2026-12-02T08:00:00.000Z");
+    const order = {
+      id: 2,
+      topic: "Overdue brief",
+      subject: "History",
+      type: "Essay",
+      status: "awaiting-payment",
+      pages: 2,
+      wordCount: null,
+      slideCount: null,
+      dueAt: customerDueAt,
+      agreedDueAt: missedDeadline,
+      priceCents: 10_000,
+    };
+    expect(writerOrderSummary(order, now)).toMatchObject({
+      overdue: true,
+      stage: null,
+    });
+    expect(assignedWriterDeadline(missedDeadline, now)).toEqual(missedDeadline);
+    const assignment = {
+      id: "assignment",
+      orderId: order.id,
+      writerId: "writer",
+      assignedBy: "staff",
+      feeCents: 4_000,
+      dueAt: assignedWriterDeadline(missedDeadline, now),
+      assignedAt: now,
+      releasedAt: null,
+      decision: "accepted" as const,
+      decidedAt: now,
+      rejectionReason: null,
+      revisionStartedAt: null,
+    };
+    expect(writerOrderSummary(order, now, assignment)).toMatchObject({
+      overdue: true,
+      stage: "active",
+      writerDeadline: missedDeadline.toISOString(),
+    });
+    expect(
+      writerOrderSummary({ ...order, status: "approved" }, now, assignment)
+        .overdue,
+    ).toBe(false);
   });
 
   it("distinguishes submitted files, client deliveries, revisions, and removed assignments", () => {

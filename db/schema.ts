@@ -650,4 +650,12 @@ export const writerFinanceEntries = pgTable.withRLS('writer_finance_entries', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   statementId: uuid('statement_id').references(() => writerPayoutRequests.id),
   reversesId: uuid('reverses_id').unique().references((): AnyPgColumn => writerFinanceEntries.id),
+}, (t) => [
+  uniqueIndex('writer_finance_order_tip_idx').on(t.orderId).where(sql`${t.kind} = 'tip'`),
+])
+
+export const writerFinanceUpdates = pgTable.withRLS('writer_finance_updates', {
+  id: uuid().defaultRandom().primaryKey(),
+  writerId: text('writer_id').notNull().unique().references(() => writerProfiles.userId, { onDelete: 'cascade' }),
+  revision: bigint({ mode: 'number' }).notNull().default(1),
 })

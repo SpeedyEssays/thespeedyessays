@@ -1,4 +1,10 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
@@ -50,6 +56,7 @@ import {
   formatUSD,
 } from "@/lib/pricing";
 import { useInboxData } from "@/lib/use-inbox-data";
+import { useWriterFinanceUpdates } from "@/lib/use-writer-finance-updates";
 import { useOrderClock } from "@/lib/use-portal-clock";
 import { cn } from "@/lib/utils";
 import {
@@ -145,6 +152,12 @@ export function WritersWorkspace({
   );
   const workspace = data ?? initial;
   const watchedWork = workspace?.work;
+  const [financeRevision, setFinanceRevision] = useState(0);
+  const refreshFinances = useCallback(() => {
+    refresh();
+    setFinanceRevision((revision) => revision + 1);
+  }, [refresh]);
+  useWriterFinanceUpdates(Boolean(watchedWork), refreshFinances);
   const sessionBlocked =
     writersWaveDeployment && workspace?.account.status === "blocked";
   useEffect(() => {
@@ -420,7 +433,7 @@ export function WritersWorkspace({
                       value={openAssignments}
                     />
                     <Metric
-                      label="Balance"
+                      label="Available balance"
                       value={formatUSD(work.balanceCents / 100)}
                       positive
                     />
@@ -533,6 +546,7 @@ export function WritersWorkspace({
                   key={view}
                   initialTab={view === "accounts" ? "accounts" : "current"}
                   pendingCents={work.deliveredCents}
+                  financeRevision={financeRevision}
                   onChange={refresh}
                   onSupport={() => setSupportOpen(true)}
                 />
@@ -1113,6 +1127,8 @@ function OrderList({
                     writerOrderTabLabels[row.stage]
                   ) : row.writerDeadline ? (
                     <WriterDue at={row.writerDeadline} now={now} />
+                  ) : row.overdue ? (
+                    <span className="font-semibold text-red-700">Overdue</span>
                   ) : (
                     formatDeadlineDistance(row.turnaroundMs ?? 0)
                   )}

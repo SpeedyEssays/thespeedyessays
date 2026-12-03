@@ -110,6 +110,7 @@ export function writerTurnaroundMs(customerDueAt: Date, now: Date) {
 }
 
 export function assignedWriterDeadline(customerDueAt: Date, assignedAt: Date) {
+  if (customerDueAt <= assignedAt) return customerDueAt;
   return new Date(
     assignedAt.getTime() + writerTurnaroundMs(customerDueAt, assignedAt),
   );

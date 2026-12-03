@@ -58,7 +58,7 @@ export const listStaffWriterActivity = createServerFn({ method: "GET" })
         from ${writerApplications}
         join ${orders} on orders.id = writer_applications.order_id
         join ${writerProfiles} on writer_profiles.user_id = writer_applications.writer_id
-        where writer_profiles.status = 'active' and ${marketOrderFilter(db, new Date())}
+        where writer_profiles.status = 'active' and ${marketOrderFilter(db)}
         group by orders.id
         union all
         select 'assignment', 'w:' || writer_assignments.id, writer_assignments.order_id,

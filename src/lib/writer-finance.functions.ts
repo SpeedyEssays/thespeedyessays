@@ -69,11 +69,12 @@ function describeRequest<
 function describeEntry<
   T extends Pick<
     typeof writerFinanceEntries.$inferSelect,
-    "orderId" | "createdAt"
+    "orderId" | "createdAt" | "kind" | "reason"
   >,
 >(row: T) {
   return {
     ...row,
+    reason: row.kind === "earning" ? "Order approved by customer" : row.reason,
     code: orderCode(row.orderId),
     createdAt: row.createdAt.toISOString(),
   };

@@ -52,13 +52,6 @@ export function writableWriterOrder(status: string) {
   return openWriterOrderStatuses.includes(status);
 }
 
-export function availableWriterOrder(
-  order: Pick<WriterOrder, "status" | "dueAt" | "agreedDueAt">,
-  now: Date,
-) {
-  return writableWriterOrder(order.status) && customerDeadline(order) > now;
-}
-
 export async function getWriterProfile(userId: string) {
   const [profile] = await getDb()
     .select()
@@ -149,10 +142,9 @@ export async function requireWriterAssignment(
   return record;
 }
 
-export function marketOrderFilter(db: WriterDb, now: Date) {
+export function marketOrderFilter(db: WriterDb) {
   return and(
     inArray(orders.status, openWriterOrderStatuses),
-    sql`coalesce(${orders.agreedDueAt}, ${orders.dueAt}) > ${now.toISOString()}::timestamptz`,
     notExists(
       db
         .select({ id: writerAssignments.id })
@@ -174,7 +166,6 @@ export const writerOrderSummaryFields = {
   dueAt: orders.dueAt,
   agreedDueAt: orders.agreedDueAt,
   priceCents: orders.priceCents,
-  paidAt: orders.paidAt,
 };
 
 export function writerOrderSummary(
@@ -183,6 +174,10 @@ export function writerOrderSummary(
   assignment?: Assignment,
   submitted = false,
 ) {
+  const deadline = customerDeadline(order);
+  const writerDeadline = assignment
+    ? new Date(Math.min(assignment.dueAt.getTime(), deadline.getTime()))
+    : null;
   return {
     code: orderCode(order.id),
     topic: order.topic,
@@ -192,10 +187,7 @@ export function writerOrderSummary(
     wordCount: order.wordCount,
     slideCount: order.slideCount,
     feeCents: assignment?.feeCents ?? writerFeeCents(order.priceCents),
-    estimatedPrice: order.paidAt === null,
-    turnaroundMs: assignment
-      ? null
-      : writerTurnaroundMs(customerDeadline(order), now),
+    turnaroundMs: assignment ? null : writerTurnaroundMs(deadline, now),
     assignmentId: assignment?.id ?? null,
     stage: assignment
       ? writerOrderTab(
@@ -205,14 +197,9 @@ export function writerOrderSummary(
           assignment.decision,
         )
       : null,
-    writerDeadline: assignment
-      ? new Date(
-          Math.min(
-            assignment.dueAt.getTime(),
-            customerDeadline(order).getTime(),
-          ),
-        ).toISOString()
-      : null,
+    writerDeadline: writerDeadline?.toISOString() ?? null,
+    overdue:
+      writableWriterOrder(order.status) && (writerDeadline ?? deadline) <= now,
     assignedAt: assignment?.assignedAt.toISOString() ?? null,
   };
 }

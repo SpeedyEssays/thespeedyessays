@@ -310,11 +310,15 @@ export function StaffWriterOrder({
                 <Badge variant="outline">Order awaiting payment</Badge>
               )}
             </div>
+            {data.overdue && (
+              <p className="text-sm font-medium text-red-700">
+                This order is overdue. Its current deadline will carry over to
+                the assignment.
+              </p>
+            )}
             {data.assignmentIssue ? (
               <p className="text-sm text-muted-foreground">
-                {data.assignmentIssue === "deadline"
-                  ? "Update this order’s deadline before assigning a writer."
-                  : "This order’s status does not allow new assignments."}
+                This order’s status does not allow new assignments.
               </p>
             ) : data.eligibleWriters.length === 0 ? (
               <p className="text-sm text-muted-foreground">

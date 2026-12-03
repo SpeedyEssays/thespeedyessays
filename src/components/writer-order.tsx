@@ -130,6 +130,8 @@ export function WriterOrder({
   const isOpen =
     !stage ||
     ["applied", "offer", "active", "review", "revision"].includes(stage);
+  const overdue =
+    isOpen && (remaining === null ? data.overdue : remaining <= 0);
   const late =
     !data.submitted &&
     (stage === "active" || stage === "revision") &&
@@ -169,6 +171,7 @@ export function WriterOrder({
                   ? "Applied"
                   : "Available"}
             </Badge>
+            {overdue && <Badge variant="destructive">Overdue</Badge>}
           </div>
           <h1 className="break-words font-sans text-2xl font-bold tracking-tight">
             {data.topic || assignmentTypeLabel(data.type)}
@@ -196,6 +199,8 @@ export function WriterOrder({
                 </span>
               ) : data.writerDeadline ? (
                 <LocalTime at={data.writerDeadline} />
+              ) : data.overdue ? (
+                <span className="text-red-800">Overdue</span>
               ) : (
                 formatDeadlineDistance(data.turnaroundMs ?? 0)
               )}
