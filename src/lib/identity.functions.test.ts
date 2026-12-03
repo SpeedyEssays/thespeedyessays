@@ -2,14 +2,17 @@ import { expect, it, vi } from "vitest";
 import {
   requireAdmin,
   requireCustomer,
+  requirePortalSession,
   requireUser,
   requireWriter,
+  requireWriterAccount,
 } from "./identity.functions";
 import {
   accountBlocked,
   customerAccountOnly,
   staffAccountOnly,
   writerAccountOnly,
+  writerVerificationRequired,
 } from "./portal-access";
 import { readPortalSession } from "./session.server";
 
@@ -96,4 +99,30 @@ it("authenticates the customer portal and rejects a staff account before a custo
     next,
   } as never);
   expect(next).toHaveBeenCalledOnce();
+});
+
+it("allows restricted writers through the verification and ticket sign-in boundary only", async () => {
+  const writer = {
+    ...customer,
+    id: "writer",
+    isWriter: true,
+    writerStatus: "restricted" as const,
+  };
+  vi.mocked(readPortalSession).mockResolvedValue({ user: writer });
+  const next = vi.fn();
+  expect(requireWriter.options.middleware).toContain(requireUser);
+  expect(requireWriterAccount.options.middleware).toContain(
+    requirePortalSession,
+  );
+  await expect(requireUser.options.server?.({ next } as never)).rejects.toThrow(
+    writerVerificationRequired,
+  );
+  expect(next).not.toHaveBeenCalled();
+  await requirePortalSession.options.server?.({ next } as never);
+  expect(next).toHaveBeenCalledWith({ context: { user: writer } });
+  requireWriterAccount.options.server?.({
+    context: { user: writer },
+    next,
+  } as never);
+  expect(next).toHaveBeenCalledTimes(2);
 });

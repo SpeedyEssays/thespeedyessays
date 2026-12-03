@@ -1,13 +1,19 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { signOutRequest } from "./session.server";
+import { readPortalSession, signOutRequest } from "./session.server";
 
 const session = vi.hoisted(() => ({
   writerDeployment: true,
   deleteCookie: vi.fn(),
   revoke: vi.fn(),
+  getUser: vi.fn(),
+  writerStatus: vi.fn(),
 }));
 const authCookie = "sb-project-ref-auth-token.0";
 const origin = "https://app.writerswave.workers.dev";
+
+vi.mock("./writer-verification.server", () => ({
+  writerStatusForSession: session.writerStatus,
+}));
 
 vi.mock("@tanstack/react-start/server", () => ({
   getCookies: () => ({ [authCookie]: "test-session" }),
@@ -16,7 +22,9 @@ vi.mock("@tanstack/react-start/server", () => ({
   setResponseHeader: vi.fn(),
 }));
 vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({ auth: { signOut: session.revoke } }),
+  createServerClient: () => ({
+    auth: { signOut: session.revoke, getUser: session.getUser },
+  }),
 }));
 vi.mock("./supabase-config", () => ({
   useSupabase: true,
@@ -87,3 +95,32 @@ it("retains the main site's original sign-out behavior", async () => {
   ).toBe(403);
   expect((await post({ origin })).headers.get("location")).toBe("/");
 });
+
+it.each([false, true])(
+  "denies a blocked writer even if global sign-out fails (%s)",
+  async (failed) => {
+    session.getUser.mockResolvedValue({
+      data: {
+        user: {
+          id: "writer-1",
+          email: "writer@example.com",
+          email_confirmed_at: "2026-12-03",
+          user_metadata: {},
+          app_metadata: { roles: ["writer"] },
+        },
+      },
+      error: null,
+    });
+    session.writerStatus.mockResolvedValue("blocked");
+    if (failed) session.revoke.mockRejectedValue(new Error("Connection lost"));
+    await expect(readPortalSession()).resolves.toEqual({
+      user: null,
+      problem: "blocked",
+    });
+    expect(session.revoke).toHaveBeenCalledExactlyOnceWith({ scope: "global" });
+    expect(session.deleteCookie).toHaveBeenCalledWith(
+      authCookie,
+      expect.objectContaining({ path: "/" }),
+    );
+  },
+);

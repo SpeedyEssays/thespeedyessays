@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { ArrowUpRight, Users } from "lucide-react";
 import { toast } from "sonner";
+import { StaffWriterVerificationDialog } from "@/components/staff-writer-verification";
 import { StaffWriterActivity } from "@/components/staff-writer-activity";
 import {
   StaffWriterAnnouncements,
@@ -51,6 +52,9 @@ export function StaffWriters() {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Writer | null>(null);
+  const [verificationWriter, setVerificationWriter] = useState<Writer | null>(
+    null,
+  );
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const query = search.trim().toLowerCase();
@@ -212,8 +216,20 @@ export function StaffWriters() {
                             {writer.status === "pending" &&
                             writer.assessment === "declined"
                               ? "Declined"
-                              : writer.status}
+                              : writer.status === "restricted"
+                                ? "Verification required"
+                                : writer.status}
                           </Badge>
+                          {writer.verificationStatus === "submitted" && (
+                            <p className="mt-1 text-xs text-emerald-800">
+                              Response received
+                            </p>
+                          )}
+                          {writer.verificationStatus === "expired" && (
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              Verification deadline missed
+                            </p>
+                          )}
                         </TableCell>
                         <TableCell>
                           {writer.status === "pending"
@@ -232,26 +248,48 @@ export function StaffWriters() {
                         <TableCell>
                           {writer.status !== "pending" || writer.submitted ? (
                             <div className="flex flex-wrap gap-2">
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                disabled={
-                                  busy ||
-                                  (!writer.verified &&
-                                    writer.status !== "active")
-                                }
-                                onClick={() => {
-                                  setProblem("");
-                                  setSelected(writer);
-                                }}
-                              >
-                                {writer.status === "active"
-                                  ? "Block"
-                                  : writer.status === "blocked"
-                                    ? "Restore access"
-                                    : "Review application"}
-                              </Button>
+                              {writer.status !== "restricted" && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={
+                                    busy ||
+                                    (!writer.verified &&
+                                      writer.status !== "active")
+                                  }
+                                  onClick={() => {
+                                    setProblem("");
+                                    setSelected(writer);
+                                  }}
+                                >
+                                  {writer.status === "active"
+                                    ? "Block"
+                                    : writer.status === "blocked"
+                                      ? "Restore access"
+                                      : "Review application"}
+                                </Button>
+                              )}
+                              {(writer.status === "active" ||
+                                writer.status === "restricted" ||
+                                (writer.status === "blocked" &&
+                                  writer.verificationStatus)) && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant={
+                                    writer.status === "restricted"
+                                      ? "default"
+                                      : "outline"
+                                  }
+                                  disabled={busy}
+                                  onClick={() => setVerificationWriter(writer)}
+                                >
+                                  {writer.status === "active"
+                                    ? "Request verification"
+                                    : "Review verification"}
+                                </Button>
+                              )}
                               {writer.approvalEmailPending && (
                                 <Button
                                   type="button"
@@ -314,6 +352,19 @@ export function StaffWriters() {
           <StaffWriterAnnouncements />
         </TabsContent>
       </Tabs>
+      {verificationWriter && (
+        <StaffWriterVerificationDialog
+          key={verificationWriter.id}
+          writerId={verificationWriter.id}
+          writerName={verificationWriter.name}
+          mode={verificationWriter.status === "active" ? "request" : "review"}
+          onClose={() => setVerificationWriter(null)}
+          onChange={() => {
+            setVerificationWriter(null);
+            refresh();
+          }}
+        />
+      )}
       <Dialog
         open={selected !== null}
         onOpenChange={(open) => {

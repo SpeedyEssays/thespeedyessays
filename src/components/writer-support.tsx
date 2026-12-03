@@ -105,20 +105,35 @@ function TicketItem({
   );
 }
 
+const scopedTicketCopy = {
+  "application-review": {
+    subject: "Application review status",
+    prompt: "Ask about the status or timing of your application review.",
+    empty: "Ask Support about your application review. Replies appear here.",
+  },
+  "account-verification": {
+    subject: "Help with account verification",
+    prompt:
+      "Ask about the verification request or the deadline. Use the verification form to submit documents.",
+    empty: "Ask Support about your verification request. Replies appear here.",
+  },
+} as const;
+
 export function WriterSupportWidget({
   open,
   onOpenChange,
-  applicationReviewOnly = false,
+  scope,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  applicationReviewOnly?: boolean;
+  scope?: keyof typeof scopedTicketCopy;
 }) {
   const { data, error, refresh } = useInboxData(
     listWriterTickets,
     open ? 8_000 : 30_000,
-    open || !applicationReviewOnly,
+    open || !scope,
   );
+  const copy = scope ? scopedTicketCopy[scope] : undefined;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [newTicket, setNewTicket] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -134,9 +149,7 @@ export function WriterSupportWidget({
     try {
       const ticket = await createWriterTicket({
         data: {
-          category: applicationReviewOnly
-            ? "application-review"
-            : (fields.get("category") as WriterTicketCategory),
+          category: scope ?? (fields.get("category") as WriterTicketCategory),
           subject: String(fields.get("subject") ?? ""),
           body: String(fields.get("body") ?? ""),
         },
@@ -200,8 +213,8 @@ export function WriterSupportWidget({
             {newTicket ? (
               <form className="space-y-3" onSubmit={submit}>
                 <h3 className="font-sans font-semibold">New support ticket</h3>
-                {applicationReviewOnly ? (
-                  <Badge variant="secondary">Application review</Badge>
+                {scope ? (
+                  <Badge variant="secondary">{writerTicketLabels[scope]}</Badge>
                 ) : (
                   <label className="grid gap-1 text-sm font-medium">
                     Category
@@ -211,7 +224,11 @@ export function WriterSupportWidget({
                       defaultValue="other"
                     >
                       {writerTicketCategories
-                        .filter((category) => category !== "application-review")
+                        .filter(
+                          (category) =>
+                            category !== "application-review" &&
+                            category !== "account-verification",
+                        )
                         .map((category) => (
                           <option key={category} value={category}>
                             {writerTicketLabels[category]}
@@ -226,11 +243,7 @@ export function WriterSupportWidget({
                     name="subject"
                     maxLength={100}
                     required
-                    defaultValue={
-                      applicationReviewOnly
-                        ? "Application review status"
-                        : undefined
-                    }
+                    defaultValue={copy?.subject}
                     placeholder="What can we help with?"
                   />
                 </label>
@@ -239,9 +252,8 @@ export function WriterSupportWidget({
                   <Textarea
                     name="body"
                     placeholder={
-                      applicationReviewOnly
-                        ? "Ask about the status or timing of your application review."
-                        : "Include the order number if this is about an order."
+                      copy?.prompt ??
+                      "Include the order number if this is about an order."
                     }
                     required
                   />
@@ -292,9 +304,8 @@ export function WriterSupportWidget({
                 </div>
                 {data?.length === 0 && (
                   <p className="text-sm text-slate-600">
-                    {applicationReviewOnly
-                      ? "Ask Support about your application review. Replies appear here."
-                      : "Open a ticket for payout, account, or order help. Replies appear here."}
+                    {copy?.empty ??
+                      "Open a ticket for payout, account, or order help. Replies appear here."}
                   </p>
                 )}
                 {!data && !error && (
@@ -314,7 +325,7 @@ export function WriterSupportWidget({
           </div>
         </section>
       )}
-      {!applicationReviewOnly && (
+      {!scope && (
         <Button
           type="button"
           className="h-11 rounded-full bg-[#283877] px-4 text-white shadow-lg hover:bg-indigo-800"

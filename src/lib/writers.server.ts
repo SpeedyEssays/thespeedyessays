@@ -20,7 +20,10 @@ import {
   writerProfiles,
 } from "../../db/schema";
 import type { SessionUser } from "./session.server";
-import { writerAccountBlocked } from "./portal-access";
+import {
+  writerAccountBlocked,
+  writerVerificationRequired,
+} from "./portal-access";
 import { supportNameInput } from "./support-name";
 import { orderCode, orderIdFromCode } from "./orders";
 import {
@@ -75,6 +78,8 @@ export async function ensureActiveWriter(
     .where(eq(writerProfiles.userId, userId));
   const [profile] = lock ? await query.for("share") : await query;
   if (profile?.status === "blocked") throw new Error(writerAccountBlocked);
+  if (profile?.status === "restricted")
+    throw new Error(writerVerificationRequired);
   if (profile?.status !== "active")
     throw new Error("Your writer account is awaiting staff approval.");
   return profile;

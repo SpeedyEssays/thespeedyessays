@@ -14,8 +14,9 @@ import { messageBody } from "./chat-message";
 import { writerAccountBlocked } from "./portal-access";
 import {
   requireAdmin,
-  requireUser,
+  requirePortalSession,
   requireWriter,
+  requireWriterAccount,
   type SessionUser,
 } from "./identity.functions";
 import { supportNameInput, supportNameRequired } from "./support-name";
@@ -299,6 +300,7 @@ async function writerTicketScope(db: WriterDb, writerId: string, lock = false) {
     .where(eq(writerProfiles.userId, writerId));
   const [writer] = lock ? await statusQuery.for("share") : await statusQuery;
   if (writer?.status === "active") return "workspace";
+  if (writer?.status === "restricted") return "account-verification";
   if (writer?.status === "blocked") throw new Error(writerAccountBlocked);
   if (writer?.status === "pending") {
     const [review] = await db
@@ -335,7 +337,7 @@ async function ticketAccess(
       and(
         eq(writerSupportTickets.id, id),
         staff ? undefined : eq(writerSupportTickets.writerId, user.id),
-        scope === "application-review"
+        scope && scope !== "workspace"
           ? eq(writerSupportTickets.category, scope)
           : undefined,
       ),
@@ -346,7 +348,7 @@ async function ticketAccess(
 }
 
 export const listWriterTickets = createServerFn({ method: "GET" })
-  .middleware([requireWriter])
+  .middleware([requireWriterAccount])
   .handler(async ({ context }) => {
     const db = getDb();
     const scope = await writerTicketScope(db, context.user.id);
@@ -361,9 +363,9 @@ export const listWriterTickets = createServerFn({ method: "GET" })
       .where(
         and(
           eq(writerSupportTickets.writerId, context.user.id),
-          scope === "application-review"
-            ? eq(writerSupportTickets.category, scope)
-            : undefined,
+          scope === "workspace"
+            ? undefined
+            : eq(writerSupportTickets.category, scope),
         ),
       )
       .orderBy(
@@ -404,7 +406,7 @@ export const listWriterTicketsForStaff = createServerFn({ method: "GET" })
   });
 
 export const createWriterTicket = createServerFn({ method: "POST" })
-  .middleware([requireWriter])
+  .middleware([requireWriterAccount])
   .validator(
     z.object({
       category: z.enum(writerTicketCategories),
@@ -415,15 +417,20 @@ export const createWriterTicket = createServerFn({ method: "POST" })
   .handler(({ data, context }) =>
     getDb().transaction(async (tx) => {
       const scope = await writerTicketScope(tx, context.user.id, true);
-      const isReviewTicket = data.category === "application-review";
-      if (scope === "application-review" && !isReviewTicket)
+      if (scope === "account-verification" && data.category !== scope)
+        throw new Error(
+          "Choose Account verification for questions about this request.",
+        );
+      if (scope === "application-review" && data.category !== scope)
         throw new Error(
           "Choose Application review for questions about your writer application.",
         );
-      if (scope === "workspace" && isReviewTicket)
-        throw new Error(
-          "Application review tickets are for applicants awaiting a decision.",
-        );
+      if (
+        scope === "workspace" &&
+        (data.category === "application-review" ||
+          data.category === "account-verification")
+      )
+        throw new Error("Choose a category for your support request.");
       const [ticket] = await tx
         .insert(writerSupportTickets)
         .values({
@@ -440,7 +447,7 @@ export const createWriterTicket = createServerFn({ method: "POST" })
   );
 
 export const getWriterTicketThread = createServerFn({ method: "GET" })
-  .middleware([requireUser])
+  .middleware([requirePortalSession])
   .validator(ticketInput)
   .handler(async ({ data, context }) => {
     const db = getDb();
@@ -467,7 +474,7 @@ export const getWriterTicketThread = createServerFn({ method: "GET" })
   });
 
 export const sendWriterTicketReply = createServerFn({ method: "POST" })
-  .middleware([requireUser])
+  .middleware([requirePortalSession])
   .validator(ticketInput.extend({ body: messageBody }))
   .handler(({ data, context }) =>
     getDb().transaction(async (tx) => {
@@ -501,7 +508,7 @@ export const sendWriterTicketReply = createServerFn({ method: "POST" })
   );
 
 export const markWriterTicketRead = createServerFn({ method: "POST" })
-  .middleware([requireUser])
+  .middleware([requirePortalSession])
   .validator(ticketMessageInput)
   .handler(async ({ data, context }) => {
     const db = getDb();

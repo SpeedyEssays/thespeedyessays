@@ -9,6 +9,7 @@ import { requireAdmin } from "./identity.functions";
 import { writerApprovalMessage } from "./writer-account-email.server";
 import { writerAssessmentStage } from "./writer-assessment";
 import { writerSiteOrigin } from "./writer-origin.server";
+import type { WriterVerificationStatus } from "./writer-verification";
 import { writerStatuses, type WriterStatus } from "./writers";
 
 export const listStaffWriters = createServerFn({ method: "GET" })
@@ -21,6 +22,7 @@ export const listStaffWriters = createServerFn({ method: "GET" })
       email: string;
       status: WriterStatus;
       verified: boolean;
+      verificationStatus: WriterVerificationStatus | null;
       quizStartedAt: Date | null;
       quizSubmittedAt: Date | null;
       essayStartedAt: Date | null;
@@ -29,13 +31,18 @@ export const listStaffWriters = createServerFn({ method: "GET" })
       approvalEmailQueuedAt: Date | null;
     }>(sql`
       select w.user_id as id, w.name, w.writer_number as "writerNumber", a.email, w.status,
-        a.email_confirmed_at is not null as verified, s.quiz_started_at as "quizStartedAt",
+        a.email_confirmed_at is not null as verified, v.status as "verificationStatus",
+        s.quiz_started_at as "quizStartedAt",
         s.quiz_submitted_at as "quizSubmittedAt", s.essay_started_at as "essayStartedAt",
         s.essay_submitted_at as "essaySubmittedAt", s.declined_at as "declinedAt",
         s.approval_email_queued_at as "approvalEmailQueuedAt"
       from public.writer_profiles w
       join auth.users a on a.id::text = w.user_id
       left join public.writer_assessments s on s.writer_id = w.user_id
+      left join lateral (
+        select status from public.writer_verifications
+        where writer_id = w.user_id order by created_at desc limit 1
+      ) v on w.status in ('restricted', 'blocked')
       where a.deleted_at is null and a.raw_app_meta_data->'roles' ? 'writer'
         and not (a.raw_app_meta_data->'roles' ? 'admin')
       order by case
@@ -108,6 +115,10 @@ export const changeWriterStatus = createServerFn({ method: "POST" })
         for update of w
       `);
       if (!writer) throw new Error("This writer account is unavailable.");
+      if (writer.status === "restricted")
+        throw new Error(
+          "Review this writer’s verification to change their access.",
+        );
       if (writer.status !== data.previousStatus && writer.status !== status)
         throw new Error(
           "This writer’s status changed. Refresh the list and review the account again.",

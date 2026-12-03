@@ -17,6 +17,8 @@ export const Route = createFileRoute("/assessment")({
           : "";
       throw redirect({ href: "/account" + notice });
     }
+    if (access.status === "restricted")
+      throw redirect({ href: "/verification" });
     if (access.status === "active") throw redirect({ href: "/writers" });
     return getWriterAssessment();
   },

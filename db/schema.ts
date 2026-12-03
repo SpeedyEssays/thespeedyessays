@@ -23,6 +23,7 @@ import type { NotificationKind } from '../src/lib/portal-notifications'
 import type { OrderRequestKind, OrderRequestStatus } from '../src/lib/order-requests'
 import type { WalletEntryKind } from '../src/lib/wallet'
 import type { WriterFinanceKind, WriterPayoutStatus } from '../src/lib/writer-finance'
+import type { WriterVerificationEvidenceKind, WriterVerificationReason, WriterVerificationStatus } from '../src/lib/writer-verification'
 import type { WriterChannel, WriterDecision, WriterFileKind, WriterPayoutMethod, WriterRejectionReason, WriterStatus, WriterTicketCategory } from '../src/lib/writers'
 
 // Orders placed by signed-in clients. Price is recomputed on the server from
@@ -417,7 +418,47 @@ export const writerProfiles = pgTable.withRLS('writer_profiles', {
   writerNumber: integer('writer_number').generatedAlwaysAsIdentity({ startWith: 40001 }).unique(),
   announcementsReadAt: timestamp('announcements_read_at', { withTimezone: true }),
 }, (t) => [
-  check('writer_profiles_status_valid', sql`${t.status} in ('pending','active','blocked')`),
+  check('writer_profiles_status_valid', sql`${t.status} in ('pending','active','restricted','blocked')`),
+])
+
+export const writerVerifications = pgTable.withRLS('writer_verifications', {
+  id: uuid().defaultRandom().primaryKey(),
+  writerId: text('writer_id').notNull().references(() => writerProfiles.userId, { onDelete: 'cascade' }),
+  createdBy: text('created_by').notNull(),
+  reason: text().$type<WriterVerificationReason>().notNull(),
+  evidenceKind: text('evidence_kind').$type<WriterVerificationEvidenceKind>().notNull(),
+  instructions: text().notNull(),
+  status: text().$type<WriterVerificationStatus>().notNull().default('requested'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  dueAt: timestamp('due_at', { withTimezone: true }).notNull(),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  reviewedBy: text('reviewed_by'),
+}, (t) => [
+  uniqueIndex('writer_verifications_one_open').on(t.writerId).where(sql`${t.status} in ('requested', 'submitted')`),
+  index('writer_verifications_history_idx').on(t.writerId, t.createdAt.desc()),
+  index('writer_verifications_due_idx').on(t.dueAt).where(sql`${t.status} = 'requested'`),
+  check('writer_verification_kind_valid', sql`${t.evidenceKind} in ('government-id', 'document', 'written')`),
+  check('writer_verification_deadline_valid', sql`${t.dueAt} > ${t.createdAt}`),
+  check('writer_verification_submitted_on_time', sql`${t.submittedAt} is null or (${t.submittedAt} >= ${t.createdAt} and ${t.submittedAt} < ${t.dueAt})`),
+  check('writer_verification_state_valid', sql`
+    (${t.status} = 'requested' and ${t.submittedAt} is null and ${t.reviewedAt} is null and ${t.reviewedBy} is null)
+    or (${t.status} = 'submitted' and ${t.submittedAt} is not null and ${t.reviewedAt} is null and ${t.reviewedBy} is null)
+    or (${t.status} in ('cleared', 'blocked') and ${t.reviewedAt} is not null and ${t.reviewedBy} is not null)
+    or (${t.status} = 'expired' and ${t.submittedAt} is null and ${t.reviewedAt} is not null and ${t.reviewedBy} is null)
+  `),
+])
+
+export const writerVerificationEvidence = pgTable.withRLS('writer_verification_evidence', {
+  verificationId: uuid('verification_id').primaryKey().references(() => writerVerifications.id, { onDelete: 'cascade' }),
+  note: text().notNull(),
+  documentName: text('document_name'),
+  document: bytea(),
+}, (t) => [
+  check('writer_verification_document_valid', sql`
+    (${t.document} is null and ${t.documentName} is null)
+    or (${t.document} is not null and ${t.documentName} is not null and octet_length(${t.document}) between 5 and 5242880)
+  `),
 ])
 
 export const writerAssessments = pgTable.withRLS('writer_assessments', {
@@ -566,7 +607,7 @@ export const writerSupportTickets = pgTable.withRLS('writer_support_tickets', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
-  check('writer_support_tickets_category_check', sql`${t.category} in ('payout','order','account','other','application-review')`),
+  check('writer_support_tickets_category_check', sql`${t.category} in ('payout','order','account','other','application-review','account-verification')`),
 ])
 
 export const writerTicketMessages = pgTable.withRLS('writer_ticket_messages', {

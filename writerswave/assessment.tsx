@@ -291,7 +291,7 @@ export function WriterAssessment({ initial }: { initial: Assessment }) {
         <WriterSupportWidget
           open={supportOpen}
           onOpenChange={setSupportOpen}
-          applicationReviewOnly
+          scope="application-review"
         />
       )}
     </div>

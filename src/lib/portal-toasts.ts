@@ -1,8 +1,15 @@
 import { toast } from "sonner";
-import { accountBlocked, sessionExpired, writerAccountBlocked } from "./portal-access";
+import {
+  accountBlocked,
+  sessionExpired,
+  writerAccountBlocked,
+  writerVerificationRequired,
+} from "./portal-access";
 import { writersWaveDeployment } from "./supabase-config";
 
-const flashKey = writersWaveDeployment ? "writerswave.portal-success" : "speedyessays.portal-success";
+const flashKey = writersWaveDeployment
+  ? "writerswave.portal-success"
+  : "speedyessays.portal-success";
 let redirecting = false;
 
 export function showPortalSuccessOnNextPage(message: string) {
@@ -32,7 +39,20 @@ export function handlePortalSessionError(error: unknown) {
       : error.message === sessionExpired
         ? "expired"
         : null;
-  if (writersWaveDeployment && /^\/(writers|assessment)$/.test(window.location.pathname)) {
+  if (
+    writersWaveDeployment &&
+    /^\/(writers|assessment|verification)$/.test(window.location.pathname)
+  ) {
+    if (
+      error.message === writerVerificationRequired &&
+      window.location.pathname !== "/verification"
+    ) {
+      if (!redirecting) {
+        redirecting = true;
+        window.location.replace("/verification");
+      }
+      return true;
+    }
     const notice = error.message === writerAccountBlocked ? "blocked" : problem;
     if (!notice) return false;
     if (!redirecting) {

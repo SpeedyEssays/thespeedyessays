@@ -24,6 +24,8 @@ export const Route = createFileRoute("/writers")({
         headers: { "Cache-Control": "private, no-store" },
       });
     }
+    if (access.status === "restricted")
+      throw redirect({ href: "/verification" });
     if (access.status === "pending") {
       throw redirect({
         href: "/assessment",
@@ -31,6 +33,8 @@ export const Route = createFileRoute("/writers")({
       });
     }
     const workspace = await getWriterWorkspace();
+    if (workspace.account.status === "restricted")
+      throw redirect({ href: "/verification" });
     if (workspace.account.status === "blocked") {
       throw redirect({
         href: "/account?notice=blocked",

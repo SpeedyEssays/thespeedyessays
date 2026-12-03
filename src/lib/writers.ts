@@ -1,7 +1,12 @@
 import { formatDeadlineDistance } from "./order-deadline";
 
 export const writerRegistrationPortal = "writerswave";
-export const writerStatuses = ["pending", "active", "blocked"] as const;
+export const writerStatuses = [
+  "pending",
+  "active",
+  "restricted",
+  "blocked",
+] as const;
 export type WriterStatus = (typeof writerStatuses)[number];
 export type WriterDecision = "offered" | "accepted" | "rejected";
 
@@ -26,6 +31,7 @@ export const writerPayoutLabels: Record<WriterPayoutMethod, string> = {
 
 export const writerTicketCategories = [
   "application-review",
+  "account-verification",
   "payout",
   "order",
   "account",
@@ -34,6 +40,7 @@ export const writerTicketCategories = [
 export type WriterTicketCategory = (typeof writerTicketCategories)[number];
 export const writerTicketLabels: Record<WriterTicketCategory, string> = {
   "application-review": "Application review",
+  "account-verification": "Account verification",
   payout: "Payout details",
   order: "Order concern",
   account: "Account help",

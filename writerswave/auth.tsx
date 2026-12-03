@@ -132,7 +132,10 @@ export function WriterAuth({
           const access = await getWriterAccess();
           if (!mounted) return;
           if (access.status === "blocked") showWriterSignInNotice("blocked");
-          else if (access.signedIn) window.location.replace("/writers");
+          else if (access.signedIn)
+            window.location.replace(
+              access.status === "restricted" ? "/verification" : "/writers",
+            );
           else await logout().catch(() => {});
         }
       })
@@ -174,7 +177,9 @@ export function WriterAuth({
       } else if (result?.mode === "reset") {
         setVerification({ userId: result.userId });
       } else if (result?.mode === "signed-in") {
-        window.location.replace("/writers");
+        window.location.replace(
+          access.status === "restricted" ? "/verification" : "/writers",
+        );
       } else {
         throw new Error("Invalid link");
       }
@@ -229,7 +234,9 @@ export function WriterAuth({
           );
           return;
         }
-        window.location.replace("/writers");
+        window.location.replace(
+          access.status === "restricted" ? "/verification" : "/writers",
+        );
       } else if (mode === "signup") {
         const fullName = String(data.get("name") ?? "").trim();
         if (!fullName) {

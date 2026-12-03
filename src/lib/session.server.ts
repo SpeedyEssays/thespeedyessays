@@ -9,6 +9,8 @@ import { createServerClient } from '@supabase/ssr'
 import { supabaseConfig, useSupabase, writersWaveDeployment } from './supabase-config'
 import { supportNameInput } from './support-name'
 import type { PortalSessionProblem } from './portal-access'
+import { writerStatusForSession } from './writer-verification.server'
+import type { WriterStatus } from './writers'
 
 export const supportChatCookie = 'se_support'
 
@@ -18,6 +20,7 @@ export type SessionUser = {
   email: string
   isAdmin: boolean
   isWriter?: boolean
+  writerStatus?: WriterStatus
   canManageStaff: boolean
   supportName: string | null
 }
@@ -44,10 +47,12 @@ export async function readPortalSession(): Promise<PortalSession> {
   }
 
   const hadSession = supabaseSessionCookies().some((name) => !name.endsWith('-code-verifier'))
-  const auth = supabaseServerAuth()
-  const { data, error } = await auth.getUser()
-  if (error?.code === 'user_banned' || data.user?.app_metadata.staff_portal_blocked === true)
+  const client = supabaseServerClient()
+  const { data, error } = await client.auth.getUser()
+  if (error?.code === 'user_banned' || data.user?.app_metadata.staff_portal_blocked === true) {
+    if (writersWaveDeployment) await signOutBrowserSession('global', client).catch(() => {})
     return { user: null, problem: 'blocked' }
+  }
   if (error || !data.user?.email || !data.user.email_confirmed_at) {
     const expired = hadSession && (!error || error.name === 'AuthSessionMissingError' ||
       ['session_not_found', 'refresh_token_not_found', 'refresh_token_already_used', 'bad_jwt'].includes(error.code ?? ''))
@@ -59,6 +64,11 @@ export async function readPortalSession(): Promise<PortalSession> {
   const isAdmin = roles.includes('admin')
   const isWriter = roles.includes('writer')
   if (writersWaveDeployment && (!isWriter || isAdmin)) return { user: null }
+  const writerStatus = isWriter && !isAdmin ? await writerStatusForSession(id) : undefined
+  if (writerStatus === 'blocked') {
+    await signOutBrowserSession('global', client).catch(() => {})
+    return { user: null, problem: 'blocked' }
+  }
   const supportName = supportNameInput.safeParse(app_metadata.support_name)
   return { user: {
     id,
@@ -69,6 +79,7 @@ export async function readPortalSession(): Promise<PortalSession> {
         : null,
     isAdmin,
     isWriter,
+    ...(writerStatus ? { writerStatus } : {}),
     canManageStaff: isAdmin && roles.includes('staff_manager'),
     supportName: isAdmin && supportName.success ? supportName.data : null,
   } }
@@ -92,10 +103,6 @@ export function supabaseServerClient() {
   })
 }
 
-function supabaseServerAuth() {
-  return supabaseServerClient().auth
-}
-
 function supabaseSessionCookies() {
   const { url } = supabaseConfig()
   const cookie = `sb-${new URL(url).hostname.split('.')[0]}-auth-token`
@@ -107,11 +114,14 @@ function supabaseSessionCookies() {
   )
 }
 
-export async function signOutBrowserSession() {
+export async function signOutBrowserSession(
+  scope: 'local' | 'global' = 'local',
+  client?: ReturnType<typeof supabaseServerClient>,
+) {
   const authCookies = supabaseSessionCookies()
   try {
     if (authCookies.length)
-      await supabaseServerAuth().signOut({ scope: 'local' })
+      await (client ?? supabaseServerClient()).auth.signOut({ scope })
   } finally {
     for (const name of [...authCookies, supportChatCookie]) {
       deleteCookie(name, { path: '/', secure: true, sameSite: 'lax' })
