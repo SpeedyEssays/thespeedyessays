@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { ArrowUpRight, Users } from "lucide-react";
+import { ArrowUpRight, Mail, Users } from "lucide-react";
 import { toast } from "sonner";
 import { StaffWriterVerificationDialog } from "@/components/staff-writer-verification";
 import { StaffWriterActivity } from "@/components/staff-writer-activity";
@@ -32,7 +32,9 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   changeWriterStatus,
+  checkWriterDecisionGmail,
   listStaffWriters,
+  retryWriterDecisionEmail,
 } from "@/lib/staff-writer-accounts.functions";
 import { getWriterAssessmentForStaff } from "@/lib/writer-assessment.functions";
 import {
@@ -41,11 +43,48 @@ import {
   writerQuizPassScore,
 } from "@/lib/writer-assessment";
 import { useInboxData } from "@/lib/use-inbox-data";
+import { writerDecisionEmailIssue } from "@/lib/writer-decision-email";
 import { writerDisplayId } from "@/lib/writers";
 
 type Writer = Awaited<ReturnType<typeof listStaffWriters>>[number];
 type Decision = "active" | "blocked" | "declined";
 const writersPerPage = 10;
+
+function DecisionEmailStatus({ email }: { email: Writer["decisionEmail"] }) {
+  if (!email) return <span className="text-muted-foreground">—</span>;
+
+  const label =
+    email.decision === "approved" ? "Welcome email" : "Decline email";
+  if (email.state === "sent")
+    return <p className="text-sm text-emerald-800">{label} sent</p>;
+  if (email.state === "legacy")
+    return (
+      <p className="text-sm text-muted-foreground">{label} previously queued</p>
+    );
+  if (email.state === "needs-review")
+    return (
+      <div className="max-w-52 whitespace-normal text-amber-900">
+        <p className="text-sm font-medium">Delivery needs review</p>
+        <p className="text-xs">
+          Check the sender’s Sent folder before resending.
+        </p>
+      </div>
+    );
+  return (
+    <div className="max-w-52 whitespace-normal">
+      <p className="text-sm font-medium">
+        {email.issue === "not-configured"
+          ? "Gmail setup required"
+          : label + " queued"}
+      </p>
+      {email.issue && (
+        <p className="text-xs text-muted-foreground">
+          {writerDecisionEmailIssue(email.issue)}
+        </p>
+      )}
+    </div>
+  );
+}
 
 export function StaffWriters() {
   const { data, error, refresh } = useInboxData(listStaffWriters, 15_000);
@@ -56,6 +95,7 @@ export function StaffWriters() {
     null,
   );
   const [busy, setBusy] = useState(false);
+  const [checkingGmail, setCheckingGmail] = useState(false);
   const [problem, setProblem] = useState("");
   const query = search.trim().toLowerCase();
   const writers =
@@ -82,23 +122,26 @@ export function StaffWriters() {
       });
       setSelected(null);
       refresh();
-      if (result.approvalEmail === "pending")
-        toast.warning(
-          "Writer approved. The welcome email is waiting to be queued.",
-        );
-      else if (result.approvalEmail === "queued")
-        toast.success(
-          writer.status === "pending"
-            ? "Writer approved. Welcome email queued."
-            : "Approval email queued.",
-        );
-      else if (status === "declined") toast.success("Application declined.");
-      else
-        toast.success(
-          status === "blocked"
+      const saved =
+        status === "declined"
+          ? "Application declined."
+          : status === "blocked"
             ? "Writer access blocked."
-            : "Writer access restored.",
-        );
+            : writer.status === "pending"
+              ? "Writer approved."
+              : "Writer access restored.";
+      if (result.decisionEmail === "not-configured") {
+        toast.warning(saved, {
+          description: writerDecisionEmailIssue("not-configured"),
+        });
+      } else {
+        toast.success(saved, {
+          description:
+            result.decisionEmail === "queued"
+              ? "The decision email is queued for automatic delivery."
+              : undefined,
+        });
+      }
     } catch (failure) {
       refresh();
       const message =
@@ -109,6 +152,39 @@ export function StaffWriters() {
       else toast.error(message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function retryEmail(writer: Writer) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const result = await retryWriterDecisionEmail({
+        data: { writerId: writer.id },
+      });
+      if (result === "sent")
+        toast.success("Gmail accepted the decision email.");
+      else if (result === "waiting") toast.info("Refreshing email status.");
+      else toast.warning(writerDecisionEmailIssue(result));
+    } catch {
+      toast.error("Couldn’t check delivery. The queued email will be retried.");
+    } finally {
+      refresh();
+      setBusy(false);
+    }
+  }
+
+  async function checkConnection() {
+    if (checkingGmail) return;
+    setCheckingGmail(true);
+    try {
+      const result = await checkWriterDecisionGmail();
+      if (result === "ready") toast.success("WritersWave Gmail is connected.");
+      else toast.warning(writerDecisionEmailIssue(result));
+    } catch {
+      toast.error("Couldn’t check the Gmail connection. Try again.");
+    } finally {
+      setCheckingGmail(false);
     }
   }
 
@@ -143,18 +219,29 @@ export function StaffWriters() {
           <StaffWriterActivity />
         </TabsContent>
         <TabsContent value="accounts" className="mt-3 space-y-4">
-          <label className="grid max-w-sm gap-1 text-sm font-medium">
-            Find a writer
-            <Input
-              type="search"
-              placeholder="Name, email or writer ID"
-              value={search}
-              onChange={(event) => {
-                setSearch(event.target.value);
-                setPage(1);
-              }}
-            />
-          </label>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <label className="grid w-full max-w-sm gap-1 text-sm font-medium">
+              Find a writer
+              <Input
+                type="search"
+                placeholder="Name, email or writer ID"
+                value={search}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setPage(1);
+                }}
+              />
+            </label>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={checkingGmail}
+              onClick={() => void checkConnection()}
+            >
+              <Mail />{" "}
+              {checkingGmail ? "Checking Gmail…" : "Check Gmail connection"}
+            </Button>
+          </div>
           {error && (
             <p role="alert" className="text-sm text-destructive">
               Writer accounts couldn’t load. Retrying…
@@ -170,12 +257,13 @@ export function StaffWriters() {
               className="overflow-hidden rounded-xl border bg-card"
               aria-label="Writer accounts"
             >
-              <Table className="min-w-[42rem]">
+              <Table className="min-w-[52rem]">
                 <TableHeader className="bg-muted/45">
                   <TableRow>
                     <TableHead className="pl-4">Writer</TableHead>
                     <TableHead>Account status</TableHead>
                     <TableHead>Assessment</TableHead>
+                    <TableHead>Decision email</TableHead>
                     <TableHead>Action</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -183,7 +271,7 @@ export function StaffWriters() {
                   {writers.length === 0 && (
                     <TableRow>
                       <TableCell
-                        colSpan={4}
+                        colSpan={5}
                         className="p-6 text-center text-muted-foreground"
                       >
                         No matching writer accounts.
@@ -239,11 +327,9 @@ export function StaffWriters() {
                             : writer.submitted
                               ? "Completed"
                               : "—"}
-                          {writer.approvalEmailPending && (
-                            <p className="text-xs text-amber-800">
-                              Approval email pending
-                            </p>
-                          )}
+                        </TableCell>
+                        <TableCell>
+                          <DecisionEmailStatus email={writer.decisionEmail} />
                         </TableCell>
                         <TableCell>
                           {writer.status !== "pending" || writer.submitted ? (
@@ -290,13 +376,13 @@ export function StaffWriters() {
                                     : "Review verification"}
                                 </Button>
                               )}
-                              {writer.approvalEmailPending && (
+                              {writer.decisionEmail?.state === "queued" && (
                                 <Button
                                   type="button"
                                   size="sm"
                                   variant="ghost"
                                   disabled={busy}
-                                  onClick={() => void change(writer, "active")}
+                                  onClick={() => void retryEmail(writer)}
                                 >
                                   Retry email
                                 </Button>

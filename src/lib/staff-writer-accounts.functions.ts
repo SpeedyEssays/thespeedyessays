@@ -1,16 +1,24 @@
 import { createServerFn } from "@tanstack/react-start";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../../db";
 import { writerAssessments, writerProfiles } from "../../db/schema";
-import { queueAccountEmails } from "./auth-email-delivery.server";
-import { gmailSenderConfig } from "./gmail-sender.server";
+import { checkGmail, gmailSenderConfig } from "./gmail-sender.server";
 import { requireAdmin } from "./identity.functions";
-import { writerApprovalMessage } from "./writer-account-email.server";
 import { writerAssessmentStage } from "./writer-assessment";
-import { writerSiteOrigin } from "./writer-origin.server";
+import {
+  decisionEmailRetryWindowMs,
+  type WriterApplicationDecision,
+} from "./writer-decision-email";
+import { deliverWriterDecisionEmails } from "./writer-decision-email.server";
 import type { WriterVerificationStatus } from "./writer-verification";
 import { writerStatuses, type WriterStatus } from "./writers";
+
+type DecisionEmail = {
+  decision: WriterApplicationDecision;
+  state: "queued" | "sent" | "legacy" | "needs-review";
+  issue: string | null;
+};
 
 export const listStaffWriters = createServerFn({ method: "GET" })
   .middleware([requireAdmin])
@@ -29,13 +37,19 @@ export const listStaffWriters = createServerFn({ method: "GET" })
       essaySubmittedAt: Date | null;
       declinedAt: Date | null;
       approvalEmailQueuedAt: Date | null;
+      decisionEmailSentAt: Date | null;
+      decisionEmailUncertainSince: Date | null;
+      decisionEmailFailure: string | null;
     }>(sql`
       select w.user_id as id, w.name, w.writer_number as "writerNumber", a.email, w.status,
         a.email_confirmed_at is not null as verified, v.status as "verificationStatus",
         s.quiz_started_at as "quizStartedAt",
         s.quiz_submitted_at as "quizSubmittedAt", s.essay_started_at as "essayStartedAt",
         s.essay_submitted_at as "essaySubmittedAt", s.declined_at as "declinedAt",
-        s.approval_email_queued_at as "approvalEmailQueuedAt"
+        s.approval_email_queued_at as "approvalEmailQueuedAt",
+        s.decision_email_sent_at as "decisionEmailSentAt",
+        s.decision_email_uncertain_since as "decisionEmailUncertainSince",
+        s.decision_email_failure as "decisionEmailFailure"
       from public.writer_profiles w
       join auth.users a on a.id::text = w.user_id
       left join public.writer_assessments s on s.writer_id = w.user_id
@@ -60,27 +74,54 @@ export const listStaffWriters = createServerFn({ method: "GET" })
         essaySubmittedAt,
         declinedAt,
         approvalEmailQueuedAt,
+        decisionEmailSentAt,
+        decisionEmailUncertainSince,
+        decisionEmailFailure,
         ...profile
-      }) => ({
-        ...profile,
-        assessment: writerAssessmentStage(
-          quizStartedAt
-            ? {
-                quizStartedAt: new Date(quizStartedAt),
-                quizSubmittedAt,
-                essayStartedAt: essayStartedAt && new Date(essayStartedAt),
-                essaySubmittedAt,
-                declinedAt,
-              }
-            : null,
-          now,
-        ),
-        submitted: essaySubmittedAt !== null,
-        approvalEmailPending:
-          profile.status === "active" &&
-          essaySubmittedAt !== null &&
-          approvalEmailQueuedAt === null,
-      }),
+      }) => {
+        const submitted = essaySubmittedAt !== null;
+        let decisionEmail: DecisionEmail | null = null;
+        if (
+          submitted &&
+          (declinedAt ||
+            profile.status === "active" ||
+            decisionEmailSentAt ||
+            approvalEmailQueuedAt)
+        ) {
+          const needsReview =
+            decisionEmailUncertainSince &&
+            now.getTime() - new Date(decisionEmailUncertainSince).getTime() >=
+              decisionEmailRetryWindowMs;
+          decisionEmail = {
+            decision: declinedAt ? "declined" : "approved",
+            state: decisionEmailSentAt
+              ? "sent"
+              : approvalEmailQueuedAt
+                ? "legacy"
+                : needsReview
+                  ? "needs-review"
+                  : "queued",
+            issue: decisionEmailFailure,
+          };
+        }
+        return {
+          ...profile,
+          assessment: writerAssessmentStage(
+            quizStartedAt
+              ? {
+                  quizStartedAt: new Date(quizStartedAt),
+                  quizSubmittedAt,
+                  essayStartedAt: essayStartedAt && new Date(essayStartedAt),
+                  essaySubmittedAt,
+                  declinedAt,
+                }
+              : null,
+            now,
+          ),
+          submitted,
+          decisionEmail,
+        };
+      },
     );
   });
 
@@ -96,17 +137,14 @@ export const changeWriterStatus = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const db = getDb();
     const { writerId, status } = data;
-    const recipient = await db.transaction(async (tx) => {
+    const emailQueued = await db.transaction(async (tx) => {
       const {
         rows: [writer],
       } = await tx.execute<{
-        id: string;
-        name: string;
-        email: string;
         status: WriterStatus;
         eligible: boolean;
       }>(sql`
-        select w.user_id as id, w.name, w.status, a.email,
+        select w.status,
           (a.email_confirmed_at is not null and (a.banned_until is null or a.banned_until <= now())) as eligible
         from public.writer_profiles w join auth.users a on a.id::text = w.user_id
         where w.user_id = ${writerId} and a.deleted_at is null
@@ -130,7 +168,7 @@ export const changeWriterStatus = createServerFn({ method: "POST" })
           .update(writerProfiles)
           .set({ status })
           .where(eq(writerProfiles.userId, writerId));
-        return null;
+        return false;
       }
       if (!writer.eligible)
         throw new Error("This writer needs a confirmed email address.");
@@ -148,7 +186,7 @@ export const changeWriterStatus = createServerFn({ method: "POST" })
             .set({ declinedAt: new Date() })
             .where(eq(writerAssessments.writerId, writerId));
         }
-        return null;
+        return assessment.decisionEmailSentAt === null;
       }
       if (
         writer.status === "pending" &&
@@ -162,37 +200,32 @@ export const changeWriterStatus = createServerFn({ method: "POST" })
           .update(writerProfiles)
           .set({ status })
           .where(eq(writerProfiles.userId, writerId));
-      return assessment?.essaySubmittedAt &&
+      return Boolean(
+        assessment?.essaySubmittedAt &&
         !assessment.approvalEmailQueuedAt &&
-        !assessment.declinedAt
-        ? writer
-        : null;
+        !assessment.decisionEmailSentAt &&
+        !assessment.declinedAt,
+      );
     });
 
-    let approvalEmail: "queued" | "pending" | null = null;
-    if (recipient) {
-      try {
-        if (!gmailSenderConfig("writerswave"))
-          throw new Error("WritersWave email delivery is unavailable.");
-        const origin =
-          writerSiteOrigin() ?? "https://app.writerswave.workers.dev";
-        await queueAccountEmails("writer-approval-" + writerId, [
-          writerApprovalMessage(recipient, origin),
-        ]);
-        await db
-          .update(writerAssessments)
-          .set({ approvalEmailQueuedAt: new Date() })
-          .where(
-            and(
-              eq(writerAssessments.writerId, writerId),
-              isNull(writerAssessments.approvalEmailQueuedAt),
-            ),
-          );
-        approvalEmail = "queued";
-      } catch {
-        console.warn("A WritersWave approval email could not be queued.");
-        approvalEmail = "pending";
-      }
-    }
-    return { status, approvalEmail };
+    return {
+      status,
+      decisionEmail: emailQueued
+        ? gmailSenderConfig("writerswave")
+          ? "queued"
+          : "not-configured"
+        : null,
+    } as const;
+  });
+
+export const retryWriterDecisionEmail = createServerFn({ method: "POST" })
+  .middleware([requireAdmin])
+  .validator(z.object({ writerId: z.uuid() }))
+  .handler(({ data }) => deliverWriterDecisionEmails(data.writerId));
+
+export const checkWriterDecisionGmail = createServerFn({ method: "POST" })
+  .middleware([requireAdmin])
+  .handler(() => {
+    const config = gmailSenderConfig("writerswave");
+    return config ? checkGmail(config) : "not-configured";
   });

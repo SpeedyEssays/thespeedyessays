@@ -10,6 +10,7 @@ import {
   withOfferCampaignBinding,
   type OfferCampaignBinding,
 } from "./lib/offer-campaign.server";
+import { deliverWriterDecisionEmails } from "./lib/writer-decision-email.server";
 import { writerSiteRedirect } from "./lib/writer-origin.server";
 
 export { AuthEmailDelivery } from "./lib/auth-email-delivery.server";
@@ -25,6 +26,14 @@ type Environment = {
 };
 
 export default {
+  async scheduled(_event: unknown, env: Environment) {
+    await withWorkerDatabase(
+      env.HYPERDRIVE?.connectionString ?? env.DATABASE_URL,
+      async () => {
+        await deliverWriterDecisionEmails();
+      },
+    );
+  },
   fetch(request: Request, env: Environment) {
     const writerRedirect = writerSiteRedirect(request, env.WRITERSWAVE_ORIGIN);
     if (writerRedirect) return writerRedirect;

@@ -4,6 +4,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { receiveAuthEmail } from "./auth-email.server";
 import { customerWelcomeMessage } from "./customer-welcome.server";
 import type { GmailMessage } from "./gmail-sender.server";
+import {
+  writerApprovalMessage,
+  writerDeclineMessage,
+} from "./writer-account-email.server";
 
 const signingKey = Buffer.alloc(32, 9);
 const firstHash = "pkce_" + "a".repeat(56);
@@ -252,4 +256,41 @@ it("matches the two email-change links to their respective addresses", async () 
   expect(next.text).toContain(firstHash);
   expect(current.to).toBe("old@example.test");
   expect(current.text).toContain(secondHash);
+});
+
+const applicant = {
+  id: "writer-id",
+  name: "<Morgan> Lee",
+  email: "applicant@example.test",
+};
+
+it("welcomes approved writers with their WritersWave sign-in link and a stable message ID", () => {
+  const origin = "https://app.writerswave.workers.dev";
+  const message = writerApprovalMessage(applicant, origin);
+  expect(message).toMatchObject({
+    id: "auth:writer-approved:writer-id",
+    sender: "writerswave",
+    subject: "Your WritersWave application is approved",
+    to: applicant.email,
+  });
+  expect(message.html).toContain('href="' + origin + '/account"');
+  expect(message.text).toContain(origin + "/account");
+  expect(message.html).toContain("Hi &lt;Morgan&gt;,");
+  expect(message.html).not.toContain("Hi <Morgan>");
+  expect(message.html).not.toContain("SpeedyEssays");
+});
+
+it("keeps individual decline reasons confidential and invites reapplication after one year", () => {
+  const message = writerDeclineMessage(applicant);
+  expect(message).toMatchObject({
+    id: "auth:writer-declined:writer-id",
+    sender: "writerswave",
+    to: applicant.email,
+  });
+  for (const content of [message.text, message.html]) {
+    expect(content).toContain("review details are confidential");
+    expect(content).toContain("apply again in one year");
+    expect(content).not.toContain("SpeedyEssays");
+  }
+  expect(message.html).not.toContain("/account");
 });

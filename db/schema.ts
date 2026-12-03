@@ -472,7 +472,15 @@ export const writerAssessments = pgTable.withRLS('writer_assessments', {
   essaySubmittedAt: timestamp('essay_submitted_at', { withTimezone: true }),
   declinedAt: timestamp('declined_at', { withTimezone: true }),
   approvalEmailQueuedAt: timestamp('approval_email_queued_at', { withTimezone: true }),
+  decisionEmailSentAt: timestamp('decision_email_sent_at', { withTimezone: true }),
+  decisionEmailNextAttemptAt: timestamp('decision_email_next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+  decisionEmailLeaseId: uuid('decision_email_lease_id'),
+  decisionEmailUncertainSince: timestamp('decision_email_uncertain_since', { withTimezone: true }),
+  decisionEmailFailure: text('decision_email_failure'),
 }, (t) => [
+  index('writer_assessments_pending_decision_email_idx').on(t.decisionEmailNextAttemptAt, t.writerId).where(sql`
+    ${t.essaySubmittedAt} is not null and ${t.approvalEmailQueuedAt} is null and ${t.decisionEmailSentAt} is null
+  `),
   check('writer_assessments_quiz_valid', sql`
     (${t.quizSubmittedAt} is null and ${t.score} is null)
     or (${t.quizSubmittedAt} is not null and ${t.score} is not null and ${t.score} between 0 and 20

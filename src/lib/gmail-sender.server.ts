@@ -136,7 +136,9 @@ async function senderRequest(
     if ([404, 410].includes(response.status)) {
       return readingReply ? "reply-missing" : "deployment-missing";
     }
-    if ([401, 403].includes(response.status)) return "deployment-access";
+    if ([401, 403].includes(response.status)) {
+      return readingReply ? "reply-missing" : "deployment-access";
+    }
     if (response.status === 429) return "google-busy";
     if (!response.ok) return "transport-error";
 

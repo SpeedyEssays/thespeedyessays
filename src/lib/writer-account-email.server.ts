@@ -63,24 +63,113 @@ ${action ? `<p style="margin:0 0 8px;color:#55647b;font-size:13px">If the button
   };
 }
 
+type DecisionRecipient = { id: string; email: string; name: string };
+
+function writerDecisionMessage({
+  writer,
+  decision,
+  subject,
+  heading,
+  description,
+  nextHeading,
+  nextSteps,
+  action,
+}: {
+  writer: DecisionRecipient;
+  decision: "approved" | "declined";
+  subject: string;
+  heading: string;
+  description: string;
+  nextHeading: string;
+  nextSteps: string;
+  action?: { label: string; href: string };
+}): GmailMessage {
+  const name = writer.name.trim().split(/\s+/, 1)[0]?.slice(0, 40);
+  const greeting = name ? "Hi " + name + "," : "Hello,";
+  const href = action ? escapeEmailHtml(action.href) : "";
+  const label = action ? escapeEmailHtml(action.label) : "";
+  const text = [
+    greeting,
+    description,
+    nextHeading + "\n" + nextSteps,
+    action && action.label + "\n" + action.href,
+    "WritersWave Editorial Team",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
+  const html = `<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeEmailHtml(subject)}</title></head>
+<body style="margin:0;padding:0;background:#f2f1f8;color:#17223d;font-family:Arial,Helvetica,sans-serif">
+<span style="display:none;max-height:0;overflow:hidden;opacity:0">${escapeEmailHtml(description)}</span>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f2f1f8"><tr><td align="center" style="padding:28px 12px">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#ffffff;border:1px solid #e0dcef;border-radius:16px">
+<tr><td style="padding:23px 28px;background:#151d38;border-radius:15px 15px 0 0;color:#ffffff;font-size:23px;letter-spacing:-0.5px;font-weight:700">Writers<span style="color:#cec2ff">Wave</span></td></tr>
+<tr><td style="height:4px;background:#8c78e3;font-size:0;line-height:0">&nbsp;</td></tr>
+<tr><td style="padding:30px 28px 28px">
+<h1 style="margin:0 0 20px;font-family:Georgia,'Times New Roman',serif;font-size:31px;line-height:1.15;letter-spacing:-0.4px;color:#151d38">${escapeEmailHtml(heading)}</h1>
+<p style="margin:0 0 10px;font-size:16px;line-height:1.55">${escapeEmailHtml(greeting)}</p>
+<p style="margin:0 0 22px;font-size:16px;line-height:1.6">${escapeEmailHtml(description)}</p>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td style="padding:15px 17px;border-left:4px solid #8c78e3;background:#f6f3ff;color:#302353">
+<p style="margin:0 0 5px;font-size:14px;line-height:1.4;font-weight:700">${escapeEmailHtml(nextHeading)}</p>
+<p style="margin:0;font-size:14px;line-height:1.55">${escapeEmailHtml(nextSteps)}</p>
+</td></tr></table>
+${
+  action
+    ? `<table role="presentation" cellspacing="0" cellpadding="0" style="margin-top:23px"><tr><td bgcolor="#493aa9" style="border-radius:8px"><a href="${href}" style="display:inline-block;padding:12px 18px;border-radius:8px;background:#493aa9;color:#ffffff;font-size:15px;line-height:1.4;font-weight:700;text-decoration:none">${label}</a></td></tr></table>
+<p style="margin:12px 0 0;font-size:13px;line-height:1.5;color:#55647b;word-break:break-word">You can also open <a href="${href}" style="color:#493aa9">${href}</a>.</p>`
+    : ""
+}
+<p style="margin:24px 0 0;font-size:14px;line-height:1.6;font-weight:700">WritersWave Editorial Team</p>
+</td></tr>
+<tr><td style="padding:15px 28px;border-top:1px solid #e9e5f2;border-radius:0 0 15px 15px;background:#faf9fe;color:#59637c;font-size:12px;line-height:1.5">You received this email because you applied to write with WritersWave.</td></tr>
+</table></td></tr></table>
+</body>
+</html>`;
+
+  // Keep existing Gmail deduplication for any approval queued by the old worker.
+  return {
+    id: "auth:writer-" + decision + ":" + writer.id,
+    to: writer.email,
+    subject,
+    text,
+    html,
+    sender: "writerswave",
+  };
+}
+
 export function writerApprovalMessage(
-  writer: { id: string; email: string; name: string },
+  writer: DecisionRecipient,
   origin: string,
 ) {
-  return writerAccountMessage({
-    id: "writer-approved:" + writer.id,
-    to: writer.email,
-    name: writer.name,
+  return writerDecisionMessage({
+    writer,
+    decision: "approved",
     subject: "Your WritersWave application is approved",
+    heading: "You’re approved. Welcome to WritersWave!",
     description:
-      "Congratulations and welcome to WritersWave! Our editorial team reviewed your application and approved your writer account.",
+      "Our editorial team has approved your writer application. Your account is ready, and we’re glad to have you on board.",
+    nextHeading: "Getting started",
+    nextSteps:
+      "Sign in with the details you used to apply. Open Available orders, review the briefs and deadlines, and apply for assignments that suit your skills. Writer Support is available in your workspace.",
     action: {
       label: "Sign in to WritersWave",
       href: new URL("/account", origin).href,
     },
+  });
+}
+
+export function writerDeclineMessage(writer: DecisionRecipient) {
+  return writerDecisionMessage({
+    writer,
+    decision: "declined",
+    subject: "An update on your WritersWave application",
+    heading: "Thank you for applying",
+    description:
+      "Thank you for completing the WritersWave assessment. After reviewing your application, we’ve decided to decline it. Individual review details are confidential.",
+    nextHeading: "You’re welcome to apply again in one year",
     nextSteps:
-      "Sign in with the email and password you used to apply. You can now browse Available orders, apply for assignments, and contact Writer Support from your workspace.",
-    dedicated: true,
-    securityEmail: false,
+      "Writing skills develop over time. Practising how to structure an argument, support it with clear examples, and revise your work can help you prepare a stronger sample. Reply to this email if you need help applying again after one year.",
   });
 }

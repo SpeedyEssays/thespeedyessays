@@ -42,6 +42,8 @@ The Supabase migrations must be applied so signed-in writers can upload and down
 | `WRITERSWAVE_EMAIL_URL`    | Variable | URL of the new Apps Script deployment                                   |
 | `WRITERSWAVE_EMAIL_SECRET` | Secret   | Matching secret from the new Apps Script project                        |
 
-4. Register a test writer using a test address you control. Confirm the WritersWave email, then open **Staff Portal → Writers → Writer accounts** and approve the account. On a test order with a future deadline, choose **Writer assignment → Assign an approved writer**. Sign in on the Writer Worker to verify the assignment, its writer deadline, and the file and message panels. Use **Forgot password** to verify that the reset email opens the Writer Worker.
+4. In **Staff Portal → Writers → Writer accounts**, select **Check Gmail connection**. The same page shows the delivery status for approvals and declines. Any recorded decision awaiting email is picked up automatically when the connection is ready. Use **Retry email** beside a queued decision to try it right away.
+
+5. Register a test writer using a test address you control. Confirm the WritersWave email, then open **Staff Portal → Writers → Writer accounts** and approve the account. On a test order with a future deadline, choose **Writer assignment → Assign an approved writer**. Sign in on the Writer Worker to verify the assignment, its writer deadline, and the file and message panels. Use **Forgot password** to verify that the reset email opens the Writer Worker.
 
 After these steps, the legacy writer link forwards to the Writer Worker. Staff and customers continue to sign in at the existing site.
