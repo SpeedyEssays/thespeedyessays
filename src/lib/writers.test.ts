@@ -1,3 +1,8 @@
+import {
+  extendWriterDeadline,
+  writerExtensionMaximum,
+  writerExtensionMinimum,
+} from "./writer-extension";
 import { describe, expect, it } from "vitest";
 import { writerOrderSummary } from "./writers.server";
 import {
@@ -164,4 +169,22 @@ describe("WritersWave feedback and messages", () => {
       greetWriter("dear writer,\nDear Writer,\nPlease check your assignment."),
     ).toBe("Dear Writer,\n\nPlease check your assignment.");
   });
+});
+
+it("extends the writer deadline from the present if overdue and from the deadline if still open", () => {
+  const now = new Date("2026-12-03T09:00:00Z");
+  expect(
+    extendWriterDeadline(
+      new Date("2026-12-03T08:15:00Z"),
+      now,
+      writerExtensionMinimum,
+    ).toISOString(),
+  ).toBe("2026-12-03T09:20:00.000Z");
+  expect(
+    extendWriterDeadline(
+      new Date("2026-12-03T11:00:00Z"),
+      now,
+      writerExtensionMaximum,
+    ).toISOString(),
+  ).toBe("2026-12-17T11:00:00.000Z");
 });

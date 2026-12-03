@@ -15,6 +15,9 @@ import {
   orderRequests,
   orders,
   staffAvatars,
+  writerAssignments,
+  writerMessages,
+  writerProfiles,
 } from '../../db/schema'
 import { activeCustomer, touchCustomerPresence } from './customer-presence.server'
 import { findCustomerAccount } from './customers.server'
@@ -575,7 +578,7 @@ export const getStaffInboxCounts = createServerFn({ method: 'GET' })
   .middleware([requireAdmin])
   .handler(async () => {
     const db = getDb()
-    const [website, orders, active, pending] = await Promise.all([
+    const [website, orders, active, pending, writerOrders] = await Promise.all([
       db.select({ customerId: chatConversations.userId, unread: count() })
         .from(chatMessages)
         .innerJoin(chatConversations, eq(chatConversations.id, chatMessages.conversationId))
@@ -589,6 +592,23 @@ export const getStaffInboxCounts = createServerFn({ method: 'GET' })
       unreadOrders(),
       db.select({ id: customerPresence.userId }).from(customerPresence).where(activeCustomer),
       db.select({ total: count() }).from(orderRequests).where(eq(orderRequests.status, 'pending')),
+      db.select({
+        orderId: writerAssignments.orderId,
+        name: writerProfiles.name,
+        deadline: writerAssignments.dueAt,
+        unread: count(writerMessages.id),
+      })
+        .from(writerAssignments)
+        .innerJoin(writerProfiles, eq(writerProfiles.userId, writerAssignments.writerId))
+        .leftJoin(writerMessages, and(
+          eq(writerMessages.assignmentId, writerAssignments.id),
+          eq(writerMessages.channel, 'team'),
+          eq(writerMessages.sender, 'writer'),
+          isNull(writerMessages.readAt),
+          isNull(writerMessages.removedAt),
+        ))
+        .where(isNull(writerAssignments.releasedAt))
+        .groupBy(writerAssignments.orderId, writerProfiles.name, writerAssignments.dueAt),
     ])
     const customers = new Map<string, number>()
     for (const { customerId, unread } of [...website, ...orders]) {
@@ -599,6 +619,9 @@ export const getStaffInboxCounts = createServerFn({ method: 'GET' })
       customers: Object.fromEntries(customers),
       onlineCustomers: active.map(({ id }) => id),
       pendingRequests: pending[0]?.total ?? 0,
+      writerOrders: Object.fromEntries(writerOrders.map(({ orderId, name, deadline, unread }) =>
+        [orderCode(orderId), { name, deadline: deadline.toISOString(), unread }])),
+      writerOrdersTotal: writerOrders.reduce((total, row) => total + row.unread, 0),
     }
   })
 

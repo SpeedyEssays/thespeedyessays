@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-type SenderConfig = { url: string; secret: string };
+export type SenderConfig = { url: string; secret: string };
 export type GmailMessage = {
   id: string;
   to: string;
@@ -32,39 +32,39 @@ type SenderResult =
   | "timed-out"
   | "transport-error";
 
-export function gmailSenderConfig(
-  sender?: GmailMessage["sender"],
-): SenderConfig | null {
-  const value = (
-    sender === "writerswave"
-      ? process.env.WRITERSWAVE_EMAIL_URL
-      : process.env.SPEEDYESSAYS_EMAIL_URL
-  )?.trim();
-  const secret = (
-    sender === "writerswave"
-      ? process.env.WRITERSWAVE_EMAIL_SECRET
-      : process.env.SPEEDYESSAYS_EMAIL_SECRET
-  )?.trim();
-  if (
-    !value ||
-    !secret ||
-    !/^[a-f0-9]{64}$/i.test(secret) ||
-    !URL.canParse(value)
-  ) {
-    return null;
-  }
+export function appsScriptDeployment(value: string, allowWorkspace = false) {
+  if (!URL.canParse(value)) return null;
   const url = new URL(value);
   if (
     url.origin !== "https://script.google.com" ||
     url.username ||
     url.password ||
     url.search ||
-    url.hash ||
-    !/^\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url.pathname)
-  ) {
+    url.hash
+  )
     return null;
-  }
-  return { url: url.href, secret };
+  const standard = /^\/macros\/s\/([A-Za-z0-9_-]+)\/exec$/.exec(url.pathname);
+  const workspace = allowWorkspace
+    ? /^\/a\/macros\/[A-Za-z0-9.-]+\/s\/([A-Za-z0-9_-]+)\/exec$/.exec(
+        url.pathname,
+      )
+    : null;
+  const id = (standard ?? workspace)?.[1];
+  return id ? { url: url.href, id } : null;
+}
+
+export function isGmailSigningSecret(value: string) {
+  return /^[a-f0-9]{64}$/i.test(value);
+}
+
+export function gmailSenderConfig(): SenderConfig | null {
+  const secret = process.env.SPEEDYESSAYS_EMAIL_SECRET?.trim() ?? "";
+  const deployment = appsScriptDeployment(
+    process.env.SPEEDYESSAYS_EMAIL_URL?.trim() ?? "",
+  );
+  return deployment && isGmailSigningSecret(secret)
+    ? { url: deployment.url, secret }
+    : null;
 }
 
 export function emailSiteOrigin() {

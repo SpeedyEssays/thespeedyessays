@@ -175,9 +175,7 @@ export function writerOrderSummary(
   submitted = false,
 ) {
   const deadline = customerDeadline(order);
-  const writerDeadline = assignment
-    ? new Date(Math.min(assignment.dueAt.getTime(), deadline.getTime()))
-    : null;
+  const writerDeadline = assignment?.dueAt ?? null;
   return {
     code: orderCode(order.id),
     topic: order.topic,
@@ -229,6 +227,7 @@ export async function writerExtensionRequests(
       draftId: writerExtensions.draftId,
       draftName: writerFiles.name,
       dueAt: writerExtensions.requestedDueAt,
+      grantedDueAt: writerExtensions.grantedDueAt,
       reason: writerExtensions.reason,
       status: writerExtensions.status,
       at: writerExtensions.requestedAt,
@@ -237,9 +236,10 @@ export async function writerExtensionRequests(
     .innerJoin(writerFiles, eq(writerFiles.id, writerExtensions.draftId))
     .where(eq(writerExtensions.assignmentId, assignmentId))
     .orderBy(desc(writerExtensions.requestedAt));
-  return rows.map(({ dueAt, at, ...row }) => ({
+  return rows.map(({ dueAt, grantedDueAt, at, ...row }) => ({
     ...row,
     dueAt: dueAt.toISOString(),
+    grantedDueAt: grantedDueAt?.toISOString() ?? null,
     at: at.toISOString(),
   }));
 }

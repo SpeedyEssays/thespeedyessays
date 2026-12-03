@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import { ArrowDownToLine, UsersRound } from "lucide-react";
+import { UnreadBadge } from "@/components/chat-indicators";
 import { LocalTime } from "@/components/local-time";
 import { StaffWriterAdjustments } from "@/components/staff-writer-finance";
 import { WriterChat } from "@/components/writer-chat";
@@ -16,14 +17,21 @@ import {
   releaseWriterOrder,
   reviewWriterExtension,
 } from "@/lib/writers.functions";
+import { writerExtensionOptions } from "@/lib/writer-extension";
 import { writerRejectionLabels, type WriterFileKind } from "@/lib/writers";
 
 export function StaffWriterOrder({
   code,
   onDeliveryChange,
+  unread,
+  openMessages = false,
+  onRead,
 }: {
   code: string;
   onDeliveryChange: () => void;
+  unread?: number;
+  openMessages?: boolean;
+  onRead?: () => void;
 }) {
   const load = useCallback(
     () => getStaffWriterOrder({ data: { code } }),
@@ -34,7 +42,10 @@ export function StaffWriterOrder({
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
   const [release, setRelease] = useState(false);
-  const [showMessages, setShowMessages] = useState(false);
+  const [showMessages, setShowMessages] = useState(openMessages);
+  const [extensionChoices, setExtensionChoices] = useState<
+    Record<string, number>
+  >({});
   const [selectedWriter, setSelectedWriter] = useState("");
 
   async function run(action: () => Promise<unknown>, message: string) {
@@ -81,7 +92,8 @@ export function StaffWriterOrder({
 
   return (
     <section
-      className="space-y-4 rounded-xl border bg-card p-4 sm:p-5"
+      id="staff-writer-messages"
+      className="scroll-mt-4 space-y-4 rounded-xl border bg-card p-4 sm:p-5"
       aria-label="Writer assignment"
     >
       <h3 className="flex items-center gap-2 font-sans text-base font-semibold">
@@ -123,12 +135,10 @@ export function StaffWriterOrder({
                 </p>
                 <p className="mt-1 text-muted-foreground">
                   {formatUSD(assignment.feeCents / 100)} writer price
-                  {assignment.decision === "accepted" && (
-                    <>
-                      {" "}
-                      · <LocalTime at={assignment.deadline} />
-                    </>
-                  )}
+                </p>
+                <p className="mt-1">
+                  <span className="font-medium">Writer deadline</span>{" "}
+                  <LocalTime at={assignment.deadline} />
                 </p>
               </div>
               {data.releaseAllowed &&
@@ -204,6 +214,12 @@ export function StaffWriterOrder({
                         {extension.status}
                       </Badge>
                     </div>
+                    {extension.grantedDueAt && (
+                      <p className="text-emerald-800">
+                        Granted deadline{" "}
+                        <LocalTime at={extension.grantedDueAt} />
+                      </p>
+                    )}
                     <p className="break-words whitespace-pre-wrap">
                       {extension.reason}
                     </p>
@@ -215,21 +231,43 @@ export function StaffWriterOrder({
                       {extension.draftName}
                     </a>
                     {extension.status === "pending" && (
-                      <div className="flex flex-wrap gap-2">
+                      <div className="flex flex-wrap items-end gap-2">
+                        <label className="grid gap-1 text-xs font-medium">
+                          Extension to grant
+                          <select
+                            className="h-8 rounded-md border bg-background px-2 text-sm"
+                            value={extensionChoices[extension.id] || ""}
+                            onChange={(event) => {
+                              const value = Number(event.target.value);
+                              setExtensionChoices((choices) => ({
+                                ...choices,
+                                [extension.id]: value,
+                              }));
+                            }}
+                          >
+                            <option value="">Use requested deadline</option>
+                            {writerExtensionOptions.map(([minutes, label]) => (
+                              <option key={minutes} value={minutes}>
+                                Add {label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
                         <Button
                           size="sm"
                           disabled={busy || assignment.blocked}
                           onClick={() =>
-                            void run(
-                              () =>
-                                reviewWriterExtension({
-                                  data: {
-                                    requestId: extension.id,
-                                    approve: true,
-                                  },
-                                }),
-                              "Writer deadline extended.",
-                            )
+                            void run(async () => {
+                              await reviewWriterExtension({
+                                data: {
+                                  requestId: extension.id,
+                                  approve: true,
+                                  minutes:
+                                    extensionChoices[extension.id] || undefined,
+                                },
+                              });
+                              onRead?.();
+                            }, "Writer deadline extended.")
                           }
                         >
                           Approve extension
@@ -268,6 +306,7 @@ export function StaffWriterOrder({
               {showMessages
                 ? "Hide writer conversations"
                 : "Open writer conversations"}
+              <UnreadBadge count={unread} />
             </Button>
             {showMessages && (
               <Tabs defaultValue="team">
@@ -285,6 +324,8 @@ export function StaffWriterOrder({
                     channel="team"
                     sender="staff"
                     writable={assignment.canMessage && !assignment.blocked}
+                    markReadOnOpen
+                    onRead={onRead}
                   />
                 </TabsContent>
                 {assignment.decision === "accepted" && (

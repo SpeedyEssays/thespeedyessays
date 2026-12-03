@@ -8,7 +8,10 @@ import {
   type GmailMessage,
 } from "./gmail-sender.server";
 import { writerAccountMessage } from "./writer-account-email.server";
-import { writerSiteOrigin } from "./writer-origin.server";
+import {
+  getWriterGmailConnection,
+  writerMailOrigin,
+} from "./writer-gmail.server";
 import { writerRegistrationPortal } from "./writers";
 
 const linkTemplates = {
@@ -112,16 +115,10 @@ ${button}
   return { id: `auth:${id}`, to, subject, text, html };
 }
 
-function accountEmailLink(
-  type: string,
-  token: string,
-  origin: string,
-  legacyWriter = false,
-) {
+function accountEmailLink(type: string, token: string, origin: string) {
   if (!/^(?:pkce_)?[a-f0-9]{32,128}$/i.test(token))
     throw new Error("Invalid email token.");
   const link = new URL("/account", origin);
-  if (legacyWriter) link.searchParams.set("next", "/writers");
   link.hash = new URLSearchParams({ token_hash: token, type }).toString();
   return link.href;
 }
@@ -144,8 +141,8 @@ type AuthEmailEvent = z.infer<typeof eventSchema>;
 
 function writerEmailEvent(
   { user, email_data: data }: AuthEmailEvent,
-  origin: string,
-  writerOrigin: string | null,
+  origin: string | null,
+  writerOrigin: string,
 ) {
   const roles = user.app_metadata?.roles ?? [];
   if (roles.length) return roles.includes("writer") && !roles.includes("admin");
@@ -169,7 +166,6 @@ function createWriterMessages(
   { user, email_data: data }: AuthEmailEvent,
   id: string,
   origin: string,
-  dedicated: boolean,
 ) {
   const type = data.email_action_type;
   const create = (
@@ -187,10 +183,9 @@ function createWriterMessages(
       subject,
       description,
       nextSteps,
-      dedicated,
       action: action && {
         label: action.label,
-        href: accountEmailLink(type, action.hash, origin, !dedicated),
+        href: accountEmailLink(type, action.hash, origin),
       },
     });
   const hash = data.token_hash ?? "";
@@ -433,7 +428,7 @@ export async function receiveAuthEmail(
     return new Response(null, { status: 405, headers: { Allow: "POST" } });
   const origin = emailSiteOrigin();
   const secret = process.env.SUPABASE_EMAIL_HOOK_SECRET?.trim();
-  if (!origin || !secret || !enqueue || !gmailSenderConfig()) {
+  if (!secret || !enqueue) {
     return hookError(503, "Account email is not configured.");
   }
   const id = request.headers.get("webhook-id") ?? "";
@@ -458,17 +453,15 @@ export async function receiveAuthEmail(
   let emails: GmailMessage[];
   try {
     const event = eventSchema.parse(JSON.parse(body));
-    const writerOrigin = writerSiteOrigin();
+    const writerOrigin = writerMailOrigin();
     if (writerEmailEvent(event, origin, writerOrigin)) {
-      if (writerOrigin && !gmailSenderConfig("writerswave"))
-        return hookError(503, "WritersWave email is not configured.");
-      emails = createWriterMessages(
-        event,
-        id,
-        writerOrigin ?? origin,
-        Boolean(writerOrigin),
-      );
+      const { config } = await getWriterGmailConnection();
+      if (!config)
+        return hookError(503, "WritersWave email is temporarily unavailable.");
+      emails = createWriterMessages(event, id, writerOrigin);
     } else {
+      if (!origin || !gmailSenderConfig())
+        return hookError(503, "Account email is not configured.");
       emails = createMessages(event, id, origin);
     }
   } catch {

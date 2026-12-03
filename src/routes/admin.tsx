@@ -4,6 +4,7 @@ import {
   Link,
   redirect,
   useRouter,
+  useLocation,
 } from '@tanstack/react-router'
 import { Bell, ClipboardList, CreditCard, Gift, MessageSquare, Package, Shield, Star, UserRound, Users } from 'lucide-react'
 import { z } from 'zod'
@@ -12,6 +13,7 @@ import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, Tabl
 import { OnlineDot, UnreadBadge } from '@/components/chat-indicators'
 import { ChatThread } from '@/components/chat-thread'
 import { EndChat } from '@/components/end-chat'
+import { LocalTime } from '@/components/local-time'
 import { OrderDeadline } from '@/components/order-deadline'
 import { OrderPanel } from '@/components/order-panel'
 import { PortalShell } from '@/components/portal-shell'
@@ -123,12 +125,13 @@ function Admin() {
   useVisibleActivity(recordStaffActivity, Boolean(supportName))
   const { data: counts, refresh: refreshUnread } = useInboxData(getStaffInboxCounts)
   const online = new Set(counts?.onlineCustomers)
+  const ordersUnread = (counts?.ordersTotal ?? 0) + (counts?.writerOrdersTotal ?? 0)
   return (
     <PortalShell>
       <header className="mb-5">
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-4xl font-semibold">Staff portal</h1>
-          <UnreadBadge count={(counts?.website ?? 0) + (counts?.ordersTotal ?? 0)} />
+          <UnreadBadge count={(counts?.website ?? 0) + ordersUnread} />
         </div>
         {supportName && (
           <p className="mt-2 text-sm text-muted-foreground">
@@ -155,7 +158,7 @@ function Admin() {
               >
                 <Icon /> {label}
                 {key === 'chat' && <UnreadBadge count={counts?.website} />}
-                {key === 'orders' && <UnreadBadge count={counts?.ordersTotal} />}
+                {key === 'orders' && <UnreadBadge count={ordersUnread} />}
                 {key === 'requests' && Boolean(counts?.pendingRequests) && (
                   <span className="rounded-full bg-accent px-2 py-0.5 text-xs text-accent-foreground">{counts?.pendingRequests} pending</span>
                 )}
@@ -172,7 +175,7 @@ function Admin() {
       {tab === 'admins' && canManageStaff && <StaffAdmins />}
       {tab === 'feedback' && <StaffFeedback />}
       {tab === 'campaigns' && <StaffCampaigns key={customer ?? 'all'} codes={discounts} customerId={customer} />}
-      {tab === 'writers' && <StaffWriters />}
+      {tab === 'writers' && <StaffWriters canManageStaff={canManageStaff} />}
       {tab === 'requests' && <StaffOrderRequests key={order ?? 'all'} code={order} />}
       {tab === 'profile' && <StaffProfile avatarId={avatarId} supportName={supportName} />}
       {tab === 'payment-test' && <StaffPaymentTest key={testRef ?? 'new'} reference={testRef} />}
@@ -182,6 +185,7 @@ function Admin() {
           orders={orders}
           customer={customer}
           unreadByOrder={counts?.orders}
+          writerOrders={counts?.writerOrders}
           onRead={refreshUnread}
         />
       )}
@@ -193,14 +197,19 @@ function StaffOrders({
   orders,
   customer,
   unreadByOrder,
+  writerOrders,
   onRead,
 }: {
   orders: AdminOrderView[]
   customer?: string
   unreadByOrder?: Record<string, number>
+  writerOrders?: Awaited<ReturnType<typeof getStaffInboxCounts>>["writerOrders"]
   onRead: () => void
 }) {
   const { order: selected } = Route.useSearch()
+  const writerMessagesOpen = useLocation({
+    select: location => location.hash.replace(/^#/, '') === 'staff-writer-messages',
+  })
   const { supportName } = Route.useRouteContext()
   const router = useRouter()
   const now = useOrderClock()
@@ -294,7 +303,7 @@ function StaffOrders({
       {order ? (
         <>
           <Table
-            className="min-w-[47rem] border-separate border-spacing-0 text-left"
+            className="min-w-[61rem] border-separate border-spacing-0 text-left"
             containerProps={{
               className: 'max-h-96 overflow-auto rounded-xl border bg-card',
               role: 'region',
@@ -309,7 +318,8 @@ function StaffOrders({
                   'Order',
                   'Customer',
                   'Status',
-                  'Deadline',
+                  'Customer deadline',
+                  'Writer deadline',
                   'Total (USD)',
                   'Messages',
                 ].map((label) => (
@@ -371,6 +381,14 @@ function StaffOrders({
                   <TableCell className="min-w-40 px-3 py-2.5 align-top text-xs whitespace-normal">
                     <OrderDeadline order={item} now={now} />
                   </TableCell>
+                  <TableCell className="min-w-36 px-3 py-2.5 align-top text-xs whitespace-normal">
+                    {writerOrders?.[item.code] ? (
+                      <>
+                        <p className="font-medium">{writerOrders[item.code].name}</p>
+                        <LocalTime at={writerOrders[item.code].deadline} />
+                      </>
+                    ) : <span className="text-muted-foreground">—</span>}
+                  </TableCell>
                   <TableCell className="px-3 py-2.5 align-top font-medium tabular-nums">
                     {formatUSD(item.price)}
                   </TableCell>
@@ -379,7 +397,17 @@ function StaffOrders({
                     {item.awaitingReply && (
                       <span className="block font-medium">Awaiting reply</span>
                     )}
-                    {!unreadByOrder?.[item.code] && !item.awaitingReply && (
+                    {writerOrders?.[item.code] && (
+                      <Link
+                        to="/admin"
+                        search={{ tab: 'orders', customer, order: item.code }}
+                        hash="staff-writer-messages"
+                        className="mt-1 flex w-fit items-center gap-1.5 rounded-sm font-medium text-primary hover:underline"
+                      >
+                        Writer messages <UnreadBadge count={writerOrders[item.code].unread} />
+                      </Link>
+                    )}
+                    {!unreadByOrder?.[item.code] && !item.awaitingReply && !writerOrders?.[item.code] && (
                       <span className="text-muted-foreground">—</span>
                     )}
                   </TableCell>
@@ -446,6 +474,8 @@ function StaffOrders({
                 staff
                 replyNotice={supportName ? undefined : supportNameRequired}
                 onRead={onRead}
+                writerUnread={writerOrders?.[order.code]?.unread}
+                openWriterMessages={writerMessagesOpen}
               />
               <aside
                 id="staff-order-actions"

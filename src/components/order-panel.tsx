@@ -54,6 +54,8 @@ export function OrderPanel({
   canPayTipOnline = false,
   tipCheckout,
   unreadMessages,
+  writerUnread,
+  openWriterMessages = false,
 }: {
   order: OrderView
   now: number | null
@@ -64,6 +66,8 @@ export function OrderPanel({
   canPayTipOnline?: boolean
   tipCheckout?: 'return' | 'closed'
   unreadMessages?: number
+  writerUnread?: number
+  openWriterMessages?: boolean
 }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
@@ -395,7 +399,14 @@ export function OrderPanel({
       </div>
       {staff ? (
         <>
-          <StaffWriterOrder key={order.code} code={order.code} onDeliveryChange={() => void router.invalidate()} />
+          <StaffWriterOrder
+            key={order.code + ':' + openWriterMessages}
+            code={order.code}
+            unread={writerUnread}
+            openMessages={openWriterMessages}
+            onRead={onRead}
+            onDeliveryChange={() => void router.invalidate()}
+          />
           {uploads}
           {deliveredFiles}
           {order.tip?.paidAt && (

@@ -34,15 +34,11 @@ The Supabase migrations must be applied so signed-in writers can upload and down
 
 1. Sign in to [Google Apps Script](https://script.google.com/home) using a Gmail mailbox dedicated to WritersWave. In a **new** project, paste the [sender script](../scripts/gmail-sender/Code.gs) into `Code.gs`. In this new copy set `EMAIL_SECRET_PROPERTY` to `"WRITERSWAVE_EMAIL_SECRET"` and `EMAIL_SENDER_NAME` to `"WritersWave"`. Save the project.
 2. Run **setUpEmailSender** and approve Gmail sending access. Select **Deploy → New deployment → Web app**. Use **Execute as Me** and **Who has access Anyone**. The script verifies signed requests before sending mail. Copy the deployment URL ending in `/exec` and copy `WRITERSWAVE_EMAIL_SECRET` from **Project Settings → Script properties**.
-3. Open the **existing SpeedyEssays Worker** in its original Cloudflare account. In **Settings → Runtime variables and secrets**, add the settings below together and deploy them. Its existing Supabase email hook routes writer mail to the new mailbox.
+3. In **Staff Portal → Writers → Writer accounts**, select **Connect Gmail** as the site owner. Enter the WritersWave Apps Script deployment URL and signing secret, then select **Verify and save**. The portal validates the settings before saving the connection in Supabase Vault. Use **Send test email** to check the From address in the `admin.writerswave@gmail.com` mailbox.
 
-| Runtime setting            | Type     | Value                                                                   |
-| -------------------------- | -------- | ----------------------------------------------------------------------- |
-| `WRITERSWAVE_ORIGIN`       | Variable | The Writer Worker origin, such as `https://app.writerswave.workers.dev` |
-| `WRITERSWAVE_EMAIL_URL`    | Variable | URL of the new Apps Script deployment                                   |
-| `WRITERSWAVE_EMAIL_SECRET` | Secret   | Matching secret from the new Apps Script project                        |
+   The Staff Worker also reads the runtime variables `WRITERSWAVE_EMAIL_URL` and `WRITERSWAVE_EMAIL_SECRET`. If the existing pair was placed on the WritersWave Worker, it is verified and imported in the background. The connection saved through the Staff Portal takes precedence. A custom WritersWave portal can set `WRITERSWAVE_ORIGIN` on the Staff Worker.
 
-4. In **Staff Portal → Writers → Writer accounts**, select **Check Gmail connection**. The same page shows the delivery status for approvals and declines. Any recorded decision awaiting email is picked up automatically when the connection is ready. Use **Retry email** beside a queued decision to try it right away.
+4. Use **Check Gmail connection** in **Writer accounts** to check the writer sender. WritersWave confirmations, password resets, application decisions, and blocked-account notices use this connection. Pending application and block decisions are sent automatically once Gmail is ready.
 
 5. Register a test writer using a test address you control. Confirm the WritersWave email, then open **Staff Portal → Writers → Writer accounts** and approve the account. On a test order with a future deadline, choose **Writer assignment → Assign an approved writer**. Sign in on the Writer Worker to verify the assignment, its writer deadline, and the file and message panels. Use **Forgot password** to verify that the reset email opens the Writer Worker.
 

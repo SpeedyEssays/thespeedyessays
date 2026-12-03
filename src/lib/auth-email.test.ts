@@ -6,8 +6,13 @@ import { customerWelcomeMessage } from "./customer-welcome.server";
 import type { GmailMessage } from "./gmail-sender.server";
 import {
   writerApprovalMessage,
+  writerBlockMessage,
   writerDeclineMessage,
 } from "./writer-account-email.server";
+
+vi.mock("../../db", () => ({
+  getDb: () => ({ execute: async () => ({ rows: [] }) }),
+}));
 
 const signingKey = Buffer.alloc(32, 9);
 const firstHash = "pkce_" + "a".repeat(56);
@@ -162,6 +167,53 @@ it("brands a writer signup if the signed event arrives before the writer role is
   );
 });
 
+it("uses the dedicated sender and public WritersWave link when the writer origin setting is absent", async () => {
+  vi.stubEnv("WRITERSWAVE_ORIGIN", "");
+  vi.stubEnv(
+    "WRITERSWAVE_EMAIL_URL",
+    "https://script.google.com/macros/s/writer/exec",
+  );
+  vi.stubEnv("WRITERSWAVE_EMAIL_SECRET", "b".repeat(64));
+  vi.stubEnv("SPEEDYESSAYS_EMAIL_URL", "");
+  const enqueue =
+    vi.fn<(id: string, messages: GmailMessage[]) => Promise<void>>();
+  const response = await receiveAuthEmail(
+    eventRequest(
+      "signup",
+      true,
+      { registration_portal: "writerswave" },
+      {
+        redirect: "https://app.writerswave.workers.dev/account",
+      },
+    ),
+    enqueue,
+  );
+  expect(response.status).toBe(200);
+  const mail = enqueue.mock.calls[0][1][0];
+  expect(mail.sender).toBe("writerswave");
+  expect(mail.text).toContain("https://app.writerswave.workers.dev/account#");
+});
+
+it("rejects a missing writer sender without interrupting the SpeedyEssays signup hook", async () => {
+  vi.stubEnv("WRITERSWAVE_ORIGIN", "");
+  vi.stubEnv("WRITERSWAVE_EMAIL_URL", "");
+  vi.stubEnv("WRITERSWAVE_EMAIL_SECRET", "");
+  const enqueue =
+    vi.fn<(id: string, messages: GmailMessage[]) => Promise<void>>();
+  const writer = await receiveAuthEmail(
+    eventRequest("signup", true, {}, { roles: ["writer"] }),
+    enqueue,
+  );
+  expect(writer.status).toBe(503);
+  expect(enqueue).not.toHaveBeenCalled();
+
+  const customer = await receiveAuthEmail(eventRequest("signup"), enqueue);
+  expect(customer.status).toBe(200);
+  const mail = enqueue.mock.calls[0][1][0];
+  expect(mail.sender).toBeUndefined();
+  expect(mail.subject).toBe("Welcome to SpeedyEssays — confirm your email");
+});
+
 it("rejects a request with an invalid Supabase signature", async () => {
   const enqueue = vi.fn();
   const response = await receiveAuthEmail(
@@ -293,4 +345,17 @@ it("keeps individual decline reasons confidential and invites reapplication afte
     expect(content).not.toContain("SpeedyEssays");
   }
   expect(message.html).not.toContain("/account");
+});
+
+it("emails a blocked writer the chosen reason and a route to raise a support ticket", () => {
+  const message = writerBlockMessage(
+    applicant,
+    "Quality concerns with <sample>.",
+  );
+  expect(message.id).toBe("auth:writer-blocked:writer-id");
+  expect(message.sender).toBe("writerswave");
+  expect(message.text).toContain("Quality concerns with <sample>.");
+  expect(message.html).toContain("Quality concerns with &lt;sample&gt;.");
+  expect(message.text).toContain("This decision is final.");
+  expect(message.text).toContain("ask Writer Support to open a ticket");
 });

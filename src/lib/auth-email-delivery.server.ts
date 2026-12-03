@@ -3,10 +3,22 @@ import {
   sendGmail,
   type GmailMessage,
 } from "./gmail-sender.server";
+import {
+  getWriterGmailConnection,
+  withWriterMailRuntime,
+  type WriterMailEnvironment,
+} from "./writer-gmail.server";
 
 const maxWait = 10 * 60 * 1000;
 const retryDelay = 60 * 1000;
 const jobKey = "account-email";
+
+function isWriterMessage(message: GmailMessage) {
+  // Older queued writer confirmations can have the brand in the subject only.
+  return (
+    message.sender === "writerswave" || /\bWritersWave\b/.test(message.subject)
+  );
+}
 
 export type AuthEmailBinding = {
   getByName(id: string): { fetch(request: Request): Promise<Response> };
@@ -55,7 +67,10 @@ type DeliveryStorage = StorageTransaction & {
 export class AuthEmailDelivery {
   private readonly storage: DeliveryStorage;
 
-  constructor(state: { storage: DeliveryStorage }) {
+  constructor(
+    state: { storage: DeliveryStorage },
+    private readonly env?: WriterMailEnvironment,
+  ) {
     this.storage = state.storage;
   }
 
@@ -93,8 +108,15 @@ export class AuthEmailDelivery {
     }
 
     const pending: GmailMessage[] = [];
+    const writerConnection = delivery.messages.some(isWriterMessage)
+      ? await (this.env
+          ? withWriterMailRuntime(this.env, getWriterGmailConnection)
+          : getWriterGmailConnection())
+      : null;
     for (const message of delivery.messages) {
-      const config = gmailSenderConfig(message.sender);
+      const config = isWriterMessage(message)
+        ? writerConnection?.config
+        : gmailSenderConfig();
       const result = config ? await sendGmail(config, message) : "unavailable";
       if (result !== "queued") {
         pending.push(message);

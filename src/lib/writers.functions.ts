@@ -36,6 +36,11 @@ import { supabaseServerClient } from "./session.server";
 import { supportNameInput, supportNameRequired } from "./support-name";
 import { writerBalance } from "./writer-finance.server";
 import {
+  extendWriterDeadline,
+  writerExtensionMaximum,
+  writerExtensionMinimum,
+} from "./writer-extension";
+import {
   assignedWriterDeadline,
   greetWriter,
   writerChannels,
@@ -562,9 +567,10 @@ export const requestWriterExtension = createServerFn({ method: "POST" })
           ),
         );
       if (!draft) throw new Error("Upload a draft for this assignment first.");
-      const due = new Date(
-        Math.max(assignment.dueAt.getTime(), Date.now()) +
-          data.hours * 3_600_000,
+      const due = extendWriterDeadline(
+        assignment.dueAt,
+        new Date(),
+        data.hours * 60,
       );
       if (due > customerDeadline(order))
         throw new Error(
@@ -590,7 +596,18 @@ export const requestWriterExtension = createServerFn({ method: "POST" })
 
 export const reviewWriterExtension = createServerFn({ method: "POST" })
   .middleware([requireAdmin])
-  .validator(z.object({ requestId: z.uuid(), approve: z.boolean() }))
+  .validator(
+    z.object({
+      requestId: z.uuid(),
+      approve: z.boolean(),
+      minutes: z
+        .number()
+        .int()
+        .min(writerExtensionMinimum)
+        .max(writerExtensionMaximum)
+        .optional(),
+    }),
+  )
   .handler(({ data, context }) =>
     getDb().transaction(async (tx) => {
       const [key] = await tx
@@ -610,25 +627,34 @@ export const reviewWriterExtension = createServerFn({ method: "POST" })
       if (request?.status !== "pending")
         throw new Error("This request has already been reviewed.");
       const now = new Date();
+      let grantedDueAt: Date | null = null;
       if (data.approve) {
         await ensureActiveWriter(tx, assignment.writerId, true);
+        grantedDueAt =
+          data.minutes === undefined
+            ? request.requestedDueAt
+            : extendWriterDeadline(assignment.dueAt, now, data.minutes);
         if (
           assignment.releasedAt ||
+          assignment.decision !== "accepted" ||
           !writableWriterOrder(order.status) ||
-          request.requestedDueAt <= now ||
-          request.requestedDueAt > customerDeadline(order) ||
-          request.requestedDueAt <= assignment.dueAt
+          grantedDueAt <= now ||
+          grantedDueAt <= assignment.dueAt ||
+          (data.minutes === undefined && grantedDueAt > customerDeadline(order))
         )
-          throw new Error("This request no longer fits the order deadline.");
+          throw new Error(
+            "Choose an extension that fits this active assignment.",
+          );
         await tx
           .update(writerAssignments)
-          .set({ dueAt: request.requestedDueAt })
+          .set({ dueAt: grantedDueAt })
           .where(eq(writerAssignments.id, assignment.id));
       }
       await tx
         .update(writerExtensions)
         .set({
           status: data.approve ? "approved" : "declined",
+          grantedDueAt,
           reviewedAt: now,
           reviewedBy: context.user.id,
         })

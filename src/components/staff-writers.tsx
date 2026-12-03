@@ -1,7 +1,8 @@
 import { useCallback, useState } from "react";
-import { ArrowUpRight, Mail, Users } from "lucide-react";
+import { ArrowUpRight, Users } from "lucide-react";
 import { toast } from "sonner";
 import { StaffWriterVerificationDialog } from "@/components/staff-writer-verification";
+import { StaffWriterGmail } from "@/components/staff-writer-gmail";
 import { StaffWriterActivity } from "@/components/staff-writer-activity";
 import {
   StaffWriterAnnouncements,
@@ -21,6 +22,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Table,
   TableBody,
@@ -32,7 +34,6 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   changeWriterStatus,
-  checkWriterDecisionGmail,
   listStaffWriters,
   retryWriterDecisionEmail,
 } from "@/lib/staff-writer-accounts.functions";
@@ -43,7 +44,12 @@ import {
   writerQuizPassScore,
 } from "@/lib/writer-assessment";
 import { useInboxData } from "@/lib/use-inbox-data";
-import { writerDecisionEmailIssue } from "@/lib/writer-decision-email";
+import {
+  writerBlockReasonLabels,
+  writerBlockReasons,
+  writerDecisionEmailIssue,
+  type WriterBlockReason,
+} from "@/lib/writer-decision-email";
 import { writerDisplayId } from "@/lib/writers";
 
 type Writer = Awaited<ReturnType<typeof listStaffWriters>>[number];
@@ -54,7 +60,11 @@ function DecisionEmailStatus({ email }: { email: Writer["decisionEmail"] }) {
   if (!email) return <span className="text-muted-foreground">—</span>;
 
   const label =
-    email.decision === "approved" ? "Welcome email" : "Decline email";
+    email.decision === "approved"
+      ? "Welcome email"
+      : email.decision === "blocked"
+        ? "Block notice"
+        : "Decline email";
   if (email.state === "sent")
     return <p className="text-sm text-emerald-800">{label} sent</p>;
   if (email.state === "legacy")
@@ -72,11 +82,7 @@ function DecisionEmailStatus({ email }: { email: Writer["decisionEmail"] }) {
     );
   return (
     <div className="max-w-52 whitespace-normal">
-      <p className="text-sm font-medium">
-        {email.issue === "not-configured"
-          ? "Gmail setup required"
-          : label + " queued"}
-      </p>
+      <p className="text-sm font-medium">{label} queued</p>
       {email.issue && (
         <p className="text-xs text-muted-foreground">
           {writerDecisionEmailIssue(email.issue)}
@@ -86,7 +92,7 @@ function DecisionEmailStatus({ email }: { email: Writer["decisionEmail"] }) {
   );
 }
 
-export function StaffWriters() {
+export function StaffWriters({ canManageStaff }: { canManageStaff: boolean }) {
   const { data, error, refresh } = useInboxData(listStaffWriters, 15_000);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -95,8 +101,9 @@ export function StaffWriters() {
     null,
   );
   const [busy, setBusy] = useState(false);
-  const [checkingGmail, setCheckingGmail] = useState(false);
   const [problem, setProblem] = useState("");
+  const [blockReason, setBlockReason] = useState<WriterBlockReason | "">("");
+  const [blockDetail, setBlockDetail] = useState("");
   const query = search.trim().toLowerCase();
   const writers =
     data?.filter((writer) =>
@@ -118,7 +125,15 @@ export function StaffWriters() {
     setProblem("");
     try {
       const result = await changeWriterStatus({
-        data: { writerId: writer.id, status, previousStatus: writer.status },
+        data: {
+          writerId: writer.id,
+          status,
+          previousStatus: writer.status,
+          ...(status === "blocked" && {
+            blockReason: blockReason || undefined,
+            blockDetail: blockReason === "other" ? blockDetail : undefined,
+          }),
+        },
       });
       setSelected(null);
       refresh();
@@ -130,15 +145,17 @@ export function StaffWriters() {
             : writer.status === "pending"
               ? "Writer approved."
               : "Writer access restored.";
-      if (result.decisionEmail === "not-configured") {
+      if (result.decisionEmail && result.decisionEmail !== "queued") {
         toast.warning(saved, {
-          description: writerDecisionEmailIssue("not-configured"),
+          description: writerDecisionEmailIssue(result.decisionEmail),
         });
       } else {
         toast.success(saved, {
           description:
             result.decisionEmail === "queued"
-              ? "The decision email is queued for automatic delivery."
+              ? status === "blocked"
+                ? "The block notice is queued for automatic delivery."
+                : "The decision email is queued for automatic delivery."
               : undefined,
         });
       }
@@ -160,7 +177,10 @@ export function StaffWriters() {
     setBusy(true);
     try {
       const result = await retryWriterDecisionEmail({
-        data: { writerId: writer.id },
+        data: {
+          writerId: writer.id,
+          blocked: writer.decisionEmail?.decision === "blocked",
+        },
       });
       if (result === "sent")
         toast.success("Gmail accepted the decision email.");
@@ -171,20 +191,6 @@ export function StaffWriters() {
     } finally {
       refresh();
       setBusy(false);
-    }
-  }
-
-  async function checkConnection() {
-    if (checkingGmail) return;
-    setCheckingGmail(true);
-    try {
-      const result = await checkWriterDecisionGmail();
-      if (result === "ready") toast.success("WritersWave Gmail is connected.");
-      else toast.warning(writerDecisionEmailIssue(result));
-    } catch {
-      toast.error("Couldn’t check the Gmail connection. Try again.");
-    } finally {
-      setCheckingGmail(false);
     }
   }
 
@@ -232,15 +238,10 @@ export function StaffWriters() {
                 }}
               />
             </label>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={checkingGmail}
-              onClick={() => void checkConnection()}
-            >
-              <Mail />{" "}
-              {checkingGmail ? "Checking Gmail…" : "Check Gmail connection"}
-            </Button>
+            <StaffWriterGmail
+              canManageStaff={canManageStaff}
+              onConnect={refresh}
+            />
           </div>
           {error && (
             <p role="alert" className="text-sm text-destructive">
@@ -346,6 +347,8 @@ export function StaffWriters() {
                                   }
                                   onClick={() => {
                                     setProblem("");
+                                    setBlockReason("");
+                                    setBlockDetail("");
                                     setSelected(writer);
                                   }}
                                 >
@@ -487,6 +490,42 @@ export function StaffWriters() {
                     ? "This writer will lose access to WritersWave. Current assignments can be released from their orders."
                     : "This writer will regain access to WritersWave."}
                 </p>
+                {selected.status === "active" && (
+                  <div className="grid gap-3">
+                    <label className="grid gap-1.5 text-sm font-medium">
+                      Reason shown in the writer’s email
+                      <select
+                        className="h-9 rounded-md border bg-background px-2"
+                        value={blockReason}
+                        onChange={(event) =>
+                          setBlockReason(
+                            event.target.value as WriterBlockReason | "",
+                          )
+                        }
+                      >
+                        <option value="">Choose a reason</option>
+                        {writerBlockReasons.map((reason) => (
+                          <option key={reason} value={reason}>
+                            {writerBlockReasonLabels[reason]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {blockReason === "other" && (
+                      <label className="grid gap-1.5 text-sm font-medium">
+                        Reason for blocking access
+                        <Textarea
+                          value={blockDetail}
+                          onChange={(event) =>
+                            setBlockDetail(event.target.value)
+                          }
+                          rows={3}
+                          maxLength={500}
+                        />
+                      </label>
+                    )}
+                  </div>
+                )}
                 {problem && (
                   <p role="alert" className="text-sm text-destructive">
                     {problem}
@@ -504,7 +543,13 @@ export function StaffWriters() {
                     variant={
                       selected.status === "active" ? "destructive" : "default"
                     }
-                    disabled={busy}
+                    disabled={
+                      busy ||
+                      (selected.status === "active" &&
+                        (!blockReason ||
+                          (blockReason === "other" &&
+                            blockDetail.trim().length < 5)))
+                    }
                     onClick={() =>
                       void change(
                         selected,

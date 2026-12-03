@@ -552,6 +552,7 @@ export const writerExtensions = pgTable.withRLS('writer_extensions', {
   assignmentId: uuid('assignment_id').notNull().references(() => writerAssignments.id, { onDelete: 'cascade' }),
   draftId: uuid('draft_id').notNull().references(() => writerFiles.id, { onDelete: 'cascade' }),
   requestedDueAt: timestamp('requested_due_at', { withTimezone: true }).notNull(),
+  grantedDueAt: timestamp('granted_due_at', { withTimezone: true }),
   reason: text().notNull(),
   status: text().$type<'pending' | 'approved' | 'declined'>().notNull().default('pending'),
   requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
@@ -561,6 +562,21 @@ export const writerExtensions = pgTable.withRLS('writer_extensions', {
   uniqueIndex('writer_extensions_one_pending').on(t.assignmentId).where(sql`${t.status} = 'pending'`),
   index('writer_extensions_assignment_idx').on(t.assignmentId, t.requestedAt.desc()),
   check('writer_extensions_status_valid', sql`${t.status} in ('pending','approved','declined')`),
+])
+
+export const writerBlockNotices = pgTable.withRLS('writer_block_notices', {
+  writerId: text('writer_id').primaryKey().references(() => writerProfiles.userId, { onDelete: 'cascade' }),
+  id: uuid().notNull().defaultRandom(),
+  reason: text().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  decisionEmailSentAt: timestamp('decision_email_sent_at', { withTimezone: true }),
+  decisionEmailNextAttemptAt: timestamp('decision_email_next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+  decisionEmailLeaseId: uuid('decision_email_lease_id'),
+  decisionEmailUncertainSince: timestamp('decision_email_uncertain_since', { withTimezone: true }),
+  decisionEmailFailure: text('decision_email_failure'),
+}, (t) => [
+  index('writer_block_notices_pending_idx').on(t.decisionEmailNextAttemptAt, t.writerId).where(sql`${t.decisionEmailSentAt} is null`),
+  check('writer_block_notices_reason_check', sql`char_length(btrim(${t.reason})) between 1 and 500`),
 ])
 
 export const writerMessages = pgTable.withRLS('writer_messages', {

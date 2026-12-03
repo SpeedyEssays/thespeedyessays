@@ -1,3 +1,4 @@
+import type { WriterEmailDecision } from "./writer-decision-email";
 import { escapeEmailHtml } from "./email-html.server";
 import type { GmailMessage } from "./gmail-sender.server";
 
@@ -9,7 +10,6 @@ export function writerAccountMessage({
   description,
   action,
   nextSteps,
-  dedicated,
   securityEmail = true,
 }: {
   id: string;
@@ -19,7 +19,6 @@ export function writerAccountMessage({
   description: string;
   action?: { label: string; href: string };
   nextSteps?: string;
-  dedicated: boolean;
   securityEmail?: boolean;
 }): GmailMessage {
   const firstName = name?.trim().split(/\s+/, 1)[0]?.slice(0, 40);
@@ -59,7 +58,7 @@ ${action ? `<p style="margin:0 0 8px;color:#55647b;font-size:13px">If the button
     subject,
     text,
     html,
-    ...(dedicated && { sender: "writerswave" }),
+    sender: "writerswave",
   };
 }
 
@@ -74,15 +73,17 @@ function writerDecisionMessage({
   nextHeading,
   nextSteps,
   action,
+  footer = "You received this email because you applied to write with WritersWave.",
 }: {
   writer: DecisionRecipient;
-  decision: "approved" | "declined";
+  decision: WriterEmailDecision;
   subject: string;
   heading: string;
   description: string;
   nextHeading: string;
   nextSteps: string;
   action?: { label: string; href: string };
+  footer?: string;
 }): GmailMessage {
   const name = writer.name.trim().split(/\s+/, 1)[0]?.slice(0, 40);
   const greeting = name ? "Hi " + name + "," : "Hello,";
@@ -123,7 +124,7 @@ ${
 }
 <p style="margin:24px 0 0;font-size:14px;line-height:1.6;font-weight:700">WritersWave Editorial Team</p>
 </td></tr>
-<tr><td style="padding:15px 28px;border-top:1px solid #e9e5f2;border-radius:0 0 15px 15px;background:#faf9fe;color:#59637c;font-size:12px;line-height:1.5">You received this email because you applied to write with WritersWave.</td></tr>
+<tr><td style="padding:15px 28px;border-top:1px solid #e9e5f2;border-radius:0 0 15px 15px;background:#faf9fe;color:#59637c;font-size:12px;line-height:1.5">${escapeEmailHtml(footer)}</td></tr>
 </table></td></tr></table>
 </body>
 </html>`;
@@ -171,5 +172,20 @@ export function writerDeclineMessage(writer: DecisionRecipient) {
     nextHeading: "You’re welcome to apply again in one year",
     nextSteps:
       "Writing skills develop over time. Practising how to structure an argument, support it with clear examples, and revise your work can help you prepare a stronger sample. Reply to this email if you need help applying again after one year.",
+  });
+}
+
+export function writerBlockMessage(writer: DecisionRecipient, reason: string) {
+  return writerDecisionMessage({
+    writer,
+    decision: "blocked",
+    subject: "Your WritersWave account has been blocked",
+    heading: "Your account access has ended",
+    description:
+      "We have blocked access to your WritersWave account. " + reason,
+    nextHeading: "Contacting Writer Support",
+    nextSteps:
+      "This decision is final. If you need help with an outstanding issue or have a question about this notice, reply to this email and ask Writer Support to open a ticket. We wish you all the best in your future endeavors.",
+    footer: "You received this notice about your WritersWave writer account.",
   });
 }
