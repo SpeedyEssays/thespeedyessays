@@ -7,6 +7,8 @@ export const writerAccountOnly =
 
 export const accountBlocked =
   "Account blocked. Please contact the site administrator.";
+export const writerAccountBlocked =
+  "Your account is blocked. Contact WritersWave Support.";
 export const sessionExpired = "Your session has expired. Please sign in again.";
 export type PortalSessionProblem = "blocked" | "expired";
 

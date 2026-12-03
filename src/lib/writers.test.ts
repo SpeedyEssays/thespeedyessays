@@ -13,8 +13,9 @@ const now = new Date("2026-12-02T09:00:00.000Z");
 const customerDueAt = new Date("2026-12-02T19:00:00.000Z");
 
 describe("WritersWave order projection", () => {
-  it("calculates the fee in cents and gives the writer one fifth of the time remaining at assignment", () => {
-    expect(writerFeeCents(10_003)).toBe(2_001);
+  it("calculates a 40% fee in cents and gives the writer one fifth of the time remaining at assignment", () => {
+    expect(writerFeeCents(10_003)).toBe(4_001);
+    expect(writerFeeCents(7_500)).toBe(3_000);
     expect(writerTurnaroundMs(customerDueAt, now)).toBe(7_200_000);
     expect(assignedWriterDeadline(customerDueAt, now).toISOString()).toBe(
       "2026-12-02T11:00:00.000Z",
@@ -37,11 +38,13 @@ describe("WritersWave order projection", () => {
       dueAt: customerDueAt,
       agreedDueAt: null,
       priceCents: 10_003,
+      paidAt: null,
       clientEmail: "private@example.test",
       clientName: "Customer Name",
     };
     const offer = writerOrderSummary(order, now);
-    expect(offer.feeCents).toBe(2_001);
+    expect(offer.feeCents).toBe(4_001);
+    expect(offer.estimatedPrice).toBe(true);
     expect(offer.turnaroundMs).toBe(7_200_000);
     expect(offer).not.toHaveProperty("clientEmail");
     expect(offer).not.toHaveProperty("clientName");

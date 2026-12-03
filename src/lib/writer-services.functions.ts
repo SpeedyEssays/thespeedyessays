@@ -180,6 +180,43 @@ export const sendWriterAnnouncement = createServerFn({ method: "POST" })
       .values({ ...data, createdBy: context.user.id });
   });
 
+export const listWriterAnnouncementsForStaff = createServerFn({ method: "GET" })
+  .middleware([requireAdmin])
+  .handler(async () => {
+    const announcements = await getDb()
+      .select({
+        id: writerAnnouncements.id,
+        title: writerAnnouncements.title,
+        body: writerAnnouncements.body,
+        at: writerAnnouncements.createdAt,
+      })
+      .from(writerAnnouncements)
+      .where(isNull(writerAnnouncements.removedAt))
+      .orderBy(
+        desc(writerAnnouncements.createdAt),
+        desc(writerAnnouncements.id),
+      );
+    return announcements.map(({ at, ...item }) => ({
+      ...item,
+      at: at.toISOString(),
+    }));
+  });
+
+export const deleteWriterAnnouncement = createServerFn({ method: "POST" })
+  .middleware([requireAdmin])
+  .validator(z.object({ id: z.uuid() }))
+  .handler(async ({ data, context }) => {
+    await getDb()
+      .update(writerAnnouncements)
+      .set({ removedAt: sql`now()`, removedBy: context.user.id })
+      .where(
+        and(
+          eq(writerAnnouncements.id, data.id),
+          isNull(writerAnnouncements.removedAt),
+        ),
+      );
+  });
+
 export const readWriterAnnouncements = createServerFn({ method: "POST" })
   .middleware([requireWriter])
   .validator(z.object({ through: z.uuid() }))

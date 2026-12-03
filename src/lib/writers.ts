@@ -93,7 +93,7 @@ export const writerOrderTabLabels = {
 export type WriterOrderTab = keyof typeof writerOrderTabLabels;
 
 export function writerFeeCents(orderPriceCents: number) {
-  return Math.round(orderPriceCents / 5);
+  return Math.round((orderPriceCents * 2) / 5);
 }
 
 export function writerTurnaroundMs(customerDueAt: Date, now: Date) {

@@ -60,6 +60,7 @@ import {
   writableWriterOrder,
   writerOrderSummary,
   writerOrderSummaryFields,
+  writerMessageNotifications,
   writerThreadAccess,
   type WriterDb,
 } from "./writers.server";
@@ -146,7 +147,7 @@ export const getWriterWorkspace = createServerFn({ method: "GET" })
         .orderBy(desc(writerAssignments.assignedAt)),
       db
         .select({
-          delivered: sql<number>`coalesce(sum(case when ${orders.status} = 'completed' then ${writerAssignments.feeCents} else 0 end), 0)::float8`,
+          delivered: sql<number>`coalesce(sum(case when ${orders.status} = 'completed' and ${orders.paidAt} is not null then ${writerAssignments.feeCents} else 0 end), 0)::float8`,
         })
         .from(writerAssignments)
         .innerJoin(orders, eq(orders.id, writerAssignments.orderId))
@@ -157,28 +158,7 @@ export const getWriterWorkspace = createServerFn({ method: "GET" })
             eq(writerAssignments.decision, "accepted"),
           ),
         ),
-      db
-        .select({
-          assignmentId: writerMessages.assignmentId,
-          messages: count(),
-        })
-        .from(writerMessages)
-        .innerJoin(
-          writerAssignments,
-          eq(writerAssignments.id, writerMessages.assignmentId),
-        )
-        .innerJoin(orders, eq(orders.id, writerAssignments.orderId))
-        .where(
-          and(
-            eq(writerAssignments.writerId, writerId),
-            isNull(writerAssignments.releasedAt),
-            isNull(writerMessages.readAt),
-            isNull(writerMessages.removedAt),
-            ne(orders.status, "cancelled"),
-            ne(writerMessages.sender, "writer"),
-          ),
-        )
-        .groupBy(writerMessages.assignmentId),
+      writerMessageNotifications(db, writerId),
       db
         .select({
           orderId: orders.id,
@@ -212,6 +192,7 @@ export const getWriterWorkspace = createServerFn({ method: "GET" })
           at: writerAnnouncements.createdAt,
         })
         .from(writerAnnouncements)
+        .where(isNull(writerAnnouncements.removedAt))
         .orderBy(desc(writerAnnouncements.createdAt))
         .limit(60),
       writerBalance(db, writerId),
@@ -230,7 +211,10 @@ export const getWriterWorkspace = createServerFn({ method: "GET" })
         balanceCents,
         deliveredCents: totals?.delivered ?? 0,
         messages,
-        unread: messages.reduce((total, item) => total + item.messages, 0),
+        messageCount: messages.reduce(
+          (total, item) => total + Math.max(item.unread, 1),
+          0,
+        ),
         feedback: feedback.map(({ orderId, at, ...item }) => ({
           ...item,
           code: orderCode(orderId),
@@ -695,6 +679,7 @@ export const sendWriterMessage = createServerFn({ method: "POST" })
         assignmentId: data.assignmentId,
         channel: data.channel,
         sender: actor.sender,
+        replyRequired: actor.sender !== "writer",
         body: actor.sender === "staff" ? greetWriter(data.body) : data.body,
         supportName: supportName?.data,
       });

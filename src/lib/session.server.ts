@@ -128,6 +128,6 @@ export async function signOutRequest(request: Request) {
   }
   return new Response(null, {
     status: 303,
-    headers: { ...headers, Location: '/' },
+    headers: { ...headers, Location: writersWaveDeployment ? '/account?notice=signed-out' : '/' },
   })
 }

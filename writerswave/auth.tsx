@@ -21,6 +21,10 @@ import {
 import { writerRegistrationPortal } from "@/lib/writers";
 import { getWriterAccess } from "./access.functions";
 import { WriterBrand, WriterCopyright } from "./brand";
+import {
+  showWriterSignInNotice,
+  type WriterSignInNotice,
+} from "./session-notice";
 
 type Mode = "login" | "signup" | "forgot" | "resend";
 type Verification = { type: AccountEmailLinkType } | { userId: string };
@@ -58,8 +62,6 @@ function explainFailure(error: unknown, mode: Mode) {
     return "Check your email and password, then try again.";
   if (code === "email_not_confirmed")
     return "Confirm your email before signing in. You can request a new link below.";
-  if (code === "user_banned")
-    return "This account is blocked. Contact the WritersWave team.";
   if (code === "weak_password")
     return "Choose a stronger password with at least eight characters.";
   if (
@@ -71,18 +73,42 @@ function explainFailure(error: unknown, mode: Mode) {
   return "We couldn’t complete this request. Please try again in a moment.";
 }
 
-export function WriterAuth({ mode, initial }: { mode: Mode; initial: Access }) {
+function isBanned(error: unknown) {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "user_banned"
+  );
+}
+
+export function WriterAuth({
+  mode,
+  initial,
+  notice,
+}: {
+  mode: Mode;
+  initial: Access;
+  notice?: WriterSignInNotice;
+}) {
   const [verification, setVerification] = useState<Verification | null>(null);
   const [message, setMessage] = useState("");
-  const [problem, setProblem] = useState(
-    initial.status === "blocked"
-      ? "This account is blocked. Contact the WritersWave team."
-      : initial.status === "expired"
-        ? "Your session expired. Sign in to continue."
-        : "",
-  );
+  const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+
+  useEffect(() => {
+    const message =
+      initial.status === "blocked" || initial.status === "expired"
+        ? initial.status
+        : notice;
+    if (message) showWriterSignInNotice(message);
+    if (notice) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("notice");
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }, [initial.status, notice]);
 
   useEffect(() => {
     let mounted = true;
@@ -91,9 +117,11 @@ export function WriterAuth({ mode, initial }: { mode: Mode; initial: Access }) {
         if (!mounted) return;
         if (link?.mode === "verify-email") setVerification({ type: link.type });
         else if (link?.mode === "reset") {
-          if ((await getWriterAccess()).signedIn && mounted)
-            setVerification({ userId: link.userId });
-          else if (mounted) {
+          const access = await getWriterAccess();
+          if (!mounted) return;
+          if (access.status === "blocked") showWriterSignInNotice("blocked");
+          else if (access.signedIn) setVerification({ userId: link.userId });
+          else {
             await logout().catch(() => {});
             setProblem("A WritersWave account is required.");
           }
@@ -101,13 +129,17 @@ export function WriterAuth({ mode, initial }: { mode: Mode; initial: Access }) {
           link?.mode === "signed-in" ||
           (!link && initial.signedIn && mode === "login")
         ) {
-          if ((await getWriterAccess()).signedIn)
-            window.location.replace("/writers");
-          else if (mounted) await logout().catch(() => {});
+          const access = await getWriterAccess();
+          if (!mounted) return;
+          if (access.status === "blocked") showWriterSignInNotice("blocked");
+          else if (access.signedIn) window.location.replace("/writers");
+          else await logout().catch(() => {});
         }
       })
-      .catch(() => {
-        if (mounted)
+      .catch((error) => {
+        if (!mounted) return;
+        if (isBanned(error)) showWriterSignInNotice("blocked");
+        else
           setProblem(
             "This link is invalid or has expired. Request a new link below.",
           );
@@ -132,7 +164,10 @@ export function WriterAuth({ mode, initial }: { mode: Mode; initial: Access }) {
         return;
       }
       const access = await getWriterAccess();
-      if (!access.signedIn) {
+      if (access.status === "blocked") {
+        setVerification(null);
+        showWriterSignInNotice("blocked");
+      } else if (!access.signedIn) {
         await logout().catch(() => {});
         setVerification(null);
         setProblem("A WritersWave account is required.");
@@ -143,11 +178,13 @@ export function WriterAuth({ mode, initial }: { mode: Mode; initial: Access }) {
       } else {
         throw new Error("Invalid link");
       }
-    } catch {
+    } catch (error) {
       setVerification(null);
-      setProblem(
-        "This link is invalid or has expired. Request a new link below.",
-      );
+      if (isBanned(error)) showWriterSignInNotice("blocked");
+      else
+        setProblem(
+          "This link is invalid or has expired. Request a new link below.",
+        );
     } finally {
       setBusy(false);
     }
@@ -163,8 +200,13 @@ export function WriterAuth({ mode, initial }: { mode: Mode; initial: Access }) {
     const password = String(data.get("password") ?? "");
     try {
       if (verification && "userId" in verification) {
-        if (!(await getWriterAccess()).signedIn)
-          throw new Error("Invalid session");
+        const access = await getWriterAccess();
+        if (access.status === "blocked") {
+          setVerification(null);
+          showWriterSignInNotice("blocked");
+          return;
+        }
+        if (!access.signedIn) throw new Error("Invalid session");
         await recoverPassword(password, verification.userId);
         await logout();
         setVerification(null);
@@ -174,14 +216,16 @@ export function WriterAuth({ mode, initial }: { mode: Mode; initial: Access }) {
       } else if (mode === "login") {
         await login(email, password);
         const access = await getWriterAccess().catch(() => null);
+        if (access?.status === "blocked") {
+          showWriterSignInNotice("blocked");
+          return;
+        }
         if (!access?.signedIn) {
           await logout().catch(() => {});
           setProblem(
-            access?.status === "blocked"
-              ? "This account is blocked. Contact the WritersWave team."
-              : access
-                ? "Sign in with your WritersWave writer account."
-                : "We couldn’t verify your writer account. Please try again.",
+            access
+              ? "Sign in with your WritersWave writer account."
+              : "We couldn’t verify your writer account. Please try again.",
           );
           return;
         }
@@ -211,7 +255,8 @@ export function WriterAuth({ mode, initial }: { mode: Mode; initial: Access }) {
         );
       }
     } catch (error) {
-      setProblem(explainFailure(error, mode));
+      if (isBanned(error)) showWriterSignInNotice("blocked");
+      else setProblem(explainFailure(error, mode));
     } finally {
       setBusy(false);
     }

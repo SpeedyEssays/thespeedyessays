@@ -1,4 +1,13 @@
-import { and, desc, eq, inArray, isNull, notExists, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  ne,
+  notExists,
+  sql,
+} from "drizzle-orm";
 import { getDb } from "../../db";
 import {
   orderFiles,
@@ -6,11 +15,15 @@ import {
   writerAssignments,
   writerExtensions,
   writerFiles,
+  writerMessages,
   writerProfiles,
 } from "../../db/schema";
 import type { SessionUser } from "./session.server";
+import { writerAccountBlocked } from "./portal-access";
+import { supportNameInput } from "./support-name";
 import { orderCode, orderIdFromCode } from "./orders";
 import {
+  greetWriter,
   openWriterOrderStatuses,
   writerFeeCents,
   writerOrderTab,
@@ -60,8 +73,7 @@ export async function ensureActiveWriter(
     .from(writerProfiles)
     .where(eq(writerProfiles.userId, userId));
   const [profile] = lock ? await query.for("share") : await query;
-  if (profile?.status === "blocked")
-    throw new Error("Your WritersWave account is blocked.");
+  if (profile?.status === "blocked") throw new Error(writerAccountBlocked);
   if (profile?.status !== "active")
     throw new Error("Your writer account is awaiting staff approval.");
   return profile;
@@ -156,6 +168,7 @@ export const writerOrderSummaryFields = {
   dueAt: orders.dueAt,
   agreedDueAt: orders.agreedDueAt,
   priceCents: orders.priceCents,
+  paidAt: orders.paidAt,
 };
 
 export function writerOrderSummary(
@@ -173,6 +186,7 @@ export function writerOrderSummary(
     wordCount: order.wordCount,
     slideCount: order.slideCount,
     feeCents: assignment?.feeCents ?? writerFeeCents(order.priceCents),
+    estimatedPrice: order.paidAt === null,
     turnaroundMs: assignment
       ? null
       : writerTurnaroundMs(customerDeadline(order), now),
@@ -318,4 +332,79 @@ export async function writerThreadAccess(
     };
   }
   throw new Error("This conversation is unavailable.");
+}
+
+export async function writerMessageNotifications(
+  db: WriterDb,
+  writerId: string,
+) {
+  const unread = sql<number>`(count(*) filter (
+    where ${writerMessages.sender} <> 'writer' and ${writerMessages.readAt} is null
+  ))::integer`;
+  const awaitingReply = sql<boolean>`
+    coalesce(max(${writerMessages.id}) filter (where ${writerMessages.replyRequired}), 0)
+      > coalesce(max(${writerMessages.id}) filter (where ${writerMessages.sender} = 'writer'), 0)
+  `;
+  const rows = await db
+    .select({
+      orderId: writerAssignments.orderId,
+      channel: writerMessages.channel,
+      unread,
+      awaitingReply,
+    })
+    .from(writerMessages)
+    .innerJoin(
+      writerAssignments,
+      eq(writerAssignments.id, writerMessages.assignmentId),
+    )
+    .innerJoin(orders, eq(orders.id, writerAssignments.orderId))
+    .where(
+      and(
+        eq(writerAssignments.writerId, writerId),
+        isNull(writerAssignments.releasedAt),
+        isNull(writerMessages.removedAt),
+        ne(orders.status, "cancelled"),
+      ),
+    )
+    .groupBy(
+      writerAssignments.orderId,
+      writerMessages.assignmentId,
+      writerMessages.channel,
+    )
+    .having(sql`${unread} > 0 or (${awaitingReply})`)
+    .orderBy(
+      desc(
+        sql`max(${writerMessages.id}) filter (where ${writerMessages.sender} <> 'writer')`,
+      ),
+    );
+  return rows.map(({ orderId, ...row }) => ({
+    code: orderCode(orderId),
+    ...row,
+  }));
+}
+
+export async function notifyWriterOfDelivery(
+  db: WriterDb,
+  orderId: number,
+  deliveryVersion: number,
+  staff: SessionUser,
+) {
+  const assignment = await findLiveAssignment(db, orderId);
+  if (assignment?.decision !== "accepted") return;
+  const name = supportNameInput.safeParse(
+    staff.supportName ?? staff.name?.trim().split(/\s+/, 1)[0],
+  );
+  await db
+    .insert(writerMessages)
+    .values({
+      assignmentId: assignment.id,
+      channel: "team",
+      sender: "staff",
+      supportName: name.success ? name.data : null,
+      deliveryVersion,
+      body: greetWriter(
+        "Your completed paper has been reviewed and sent to the customer. If the customer requests changes, the order will reopen for revision. If the work meets their expectations, they can approve it.\n\nThank you!",
+      ),
+    })
+    .onConflictDoNothing();
 }

@@ -1,4 +1,10 @@
-import { type FormEvent, useCallback, useRef, useState } from "react";
+import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Clock, Download, FileUp, TriangleAlert } from "lucide-react";
 import { LocalTime } from "@/components/local-time";
 import { WriterDocuments } from "@/components/writer-documents";
@@ -35,6 +41,7 @@ import {
   writerFileKinds,
   writerFileLabels,
   writerOrderTabLabels,
+  type WriterChannel,
   type WriterFileKind,
 } from "@/lib/writers";
 
@@ -42,10 +49,12 @@ type WorkOrder = Awaited<ReturnType<typeof getWriterWorkOrder>>;
 
 export function WriterOrder({
   code,
+  chat,
   onChange,
   onDecline,
 }: {
   code: string;
+  chat?: WriterChannel;
   onChange: () => void;
   onDecline: () => void;
 }) {
@@ -58,6 +67,13 @@ export function WriterOrder({
   const [applying, setApplying] = useState(false);
   const [problem, setProblem] = useState("");
   const [applied, setApplied] = useState(false);
+  const messagePanel = useRef<HTMLElement>(null);
+  const assignmentKey = data?.assignmentId;
+
+  useEffect(() => {
+    if (chat && assignmentKey)
+      messagePanel.current?.scrollIntoView?.({ block: "start" });
+  }, [chat, assignmentKey]);
 
   function changed() {
     refresh();
@@ -157,7 +173,9 @@ export function WriterOrder({
         </div>
         <dl className="grid grid-cols-2 gap-3 text-sm">
           <div className="rounded-xl bg-emerald-50 px-4 py-2.5">
-            <dt className="text-sm font-semibold text-emerald-900">Price</dt>
+            <dt className="text-sm font-semibold text-emerald-900">
+              {data.estimatedPrice ? "Estimated price" : "Price"}
+            </dt>
             <dd className="mt-1 text-lg font-bold tabular-nums text-emerald-950">
               {formatUSD(data.feeCents / 100)}
             </dd>
@@ -360,7 +378,8 @@ export function WriterOrder({
         <div className="grid items-start gap-5 lg:grid-cols-2">
           {stage !== "closed" && (
             <section
-              className="min-w-0 space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+              ref={messagePanel}
+              className="min-w-0 scroll-mt-5 space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
               aria-labelledby="writer-messages-heading"
             >
               <h2
@@ -369,7 +388,10 @@ export function WriterOrder({
               >
                 Order messages
               </h2>
-              <Tabs defaultValue="team">
+              <Tabs
+                key={chat ?? "team"}
+                defaultValue={isOffer ? "team" : (chat ?? "team")}
+              >
                 <TabsList aria-label="Choose recipient">
                   <TabsTrigger value="team">Support</TabsTrigger>
                   {!isOffer && (

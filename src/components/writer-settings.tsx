@@ -307,7 +307,7 @@ export function WriterProfile({
               type="tel"
               defaultValue={parsedPhone?.nationalNumber ?? account.phone}
               placeholder={
-                country ? "Enter your local number" : "+254 712 345 678"
+                country ? "Enter your local number" : "+1 (202) 555-0147"
               }
               autoComplete="tel"
               maxLength={40}

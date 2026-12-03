@@ -13,12 +13,25 @@ export const Route = createFileRoute("/writers")({
     "Referrer-Policy": "no-referrer",
   }),
   loader: async () => {
-    if (!(await getWriterAccess()).signedIn)
+    const access = await getWriterAccess();
+    if (!access.signedIn) {
+      const notice =
+        access.status === "blocked" || access.status === "expired"
+          ? "?notice=" + access.status
+          : "";
       throw redirect({
-        href: "/account",
+        href: "/account" + notice,
         headers: { "Cache-Control": "private, no-store" },
       });
-    return getWriterWorkspace();
+    }
+    const workspace = await getWriterWorkspace();
+    if (workspace.account.status === "blocked") {
+      throw redirect({
+        href: "/account?notice=blocked",
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
+    return workspace;
   },
   component: WorkspaceScreen,
 });

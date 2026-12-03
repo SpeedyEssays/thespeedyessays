@@ -16,10 +16,11 @@ export function RemoveFromPortal({
   name,
   onRemove,
 }: {
-  item: "file" | "message";
+  item: "file" | "message" | "announcement";
   name?: string;
   onRemove: () => Promise<unknown>;
 }) {
+  const verb = item === "announcement" ? "Delete" : "Remove";
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -52,23 +53,27 @@ export function RemoveFromPortal({
           variant="outline"
           size="sm"
           type="button"
-          aria-label={name ? `Remove ${name}` : undefined}
+          aria-label={name ? `${verb} ${name}` : undefined}
         >
-          Remove {item}
+          {verb} {item}
         </Button>
       </DialogTrigger>
       <DialogContent showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle>Remove this {item}?</DialogTitle>
+          <DialogTitle>
+            {verb} this {item}?
+          </DialogTitle>
           <DialogDescription className="wrap-anywhere">
-            {name
-              ? `${name} will be removed from this order.`
-              : "This reply will be removed for everyone in this conversation."}
+            {item === "announcement"
+              ? `“${name}” will be removed from writer dashboards.`
+              : name
+                ? `${name} will be removed from this order.`
+                : "This reply will be removed for everyone in this conversation."}
           </DialogDescription>
         </DialogHeader>
         {failed && (
           <p className="text-sm text-destructive" role="alert">
-            Couldn’t remove this {item}. Try again.
+            Couldn’t {verb.toLowerCase()} this {item}. Try again.
           </p>
         )}
         <DialogFooter>
@@ -83,7 +88,11 @@ export function RemoveFromPortal({
             disabled={busy}
             onClick={() => void remove()}
           >
-            {busy ? "Removing…" : `Remove ${item}`}
+            {busy
+              ? verb === "Delete"
+                ? "Deleting…"
+                : "Removing…"
+              : `${verb} ${item}`}
           </Button>
         </DialogFooter>
       </DialogContent>

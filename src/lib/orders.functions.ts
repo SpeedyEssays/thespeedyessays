@@ -60,6 +60,7 @@ import {
 import { supportNameRequired } from './support-name'
 import { referralCookie } from './wallet'
 import { captureFirstOrderReferral, rewardApprovedReferral } from './wallet.server'
+import { notifyWriterOfDelivery } from './writers.server'
 
 const levelIds = academicLevels.map((l) => l.id) as [string, ...string[]]
 const deadlineIds = deadlines.map((d) => d.id) as [string, ...string[]]
@@ -317,7 +318,7 @@ export const updateOrderStatus = createServerFn({ method: 'POST' })
           status === 'cancelled' ? isNull(orders.paymentReference) : undefined,
           file ? exists(file) : undefined,
         ))
-        .returning({ id: orders.id })
+        .returning({ id: orders.id, deliveryVersion: orders.deliveryVersion })
       if (!updated) {
         if (file && !(await file.limit(1)).length)
           throw new Error(fileKind === 'final'
@@ -332,6 +333,7 @@ export const updateOrderStatus = createServerFn({ method: 'POST' })
           .limit(1)
         if (needsPreview) throw new Error('Add a watermarked preview to each new final or soft copy before delivery.')
         await tx.update(orderFiles).set({ deliveredAt: now }).where(pendingDelivery)
+        await notifyWriterOfDelivery(tx, updated.id, updated.deliveryVersion, context.user)
       }
       const reopened = order.status === 'cancelled'
       const code = orderCode(order.id)

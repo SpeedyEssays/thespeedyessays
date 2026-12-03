@@ -40,6 +40,9 @@ import { WriterFinancialOverview } from "@/components/writer-financial-overview"
 import { WriterLegal } from "@/components/writer-legal";
 import { WriterSupportWidget } from "@/components/writer-support";
 import { formatDeadlineDistance } from "@/lib/order-deadline";
+import { writerAccountBlocked } from "@/lib/portal-access";
+import { handlePortalSessionError } from "@/lib/portal-toasts";
+import { writersWaveDeployment } from "@/lib/supabase-config";
 import {
   assignmentTypeLabel,
   formatOrderLength,
@@ -53,6 +56,7 @@ import { readWriterAnnouncements } from "@/lib/writer-services.functions";
 import {
   formatWriterDeadlineDistance,
   writerDisplayId,
+  writerChannels,
   writerOrderTabLabels,
   type WriterOrderTab,
 } from "@/lib/writers";
@@ -81,6 +85,7 @@ export const writerWorkspaceSearch = z.object({
   view: z.enum(views).optional().catch(undefined),
   stage: z.enum(stages).optional().catch(undefined),
   order: z.string().max(20).optional().catch(undefined),
+  chat: z.enum(writerChannels).optional().catch(undefined),
 });
 
 type Workspace = Awaited<ReturnType<typeof getWriterWorkspace>>;
@@ -116,6 +121,7 @@ export function WritersWorkspace({
     view: requestedView = "available",
     stage: requestedStage = "applied",
     order,
+    chat,
   } = search;
   const view =
     requestedView === "assignments" && requestedStage === "active"
@@ -135,6 +141,12 @@ export function WritersWorkspace({
   );
   const workspace = data ?? initial;
   const watchedWork = workspace?.work;
+  const sessionBlocked =
+    writersWaveDeployment && workspace?.account.status === "blocked";
+  useEffect(() => {
+    if (sessionBlocked)
+      handlePortalSessionError(new Error(writerAccountBlocked));
+  }, [sessionBlocked]);
   const [supportOpen, setSupportOpen] = useState(false);
   const navigate = useNavigate();
   const seen = useRef<{
@@ -195,6 +207,8 @@ export function WritersWorkspace({
       );
     }
   }, [watchedWork, navigate]);
+
+  if (sessionBlocked) return null;
 
   if (!workspace)
     return (
@@ -312,7 +326,7 @@ export function WritersWorkspace({
     "in-progress": inProgress.length,
     revision: revisions.length,
     assignments: offers.length + inReview,
-    messages: offers.length + work.unread,
+    messages: offers.length + work.messageCount,
     announcements: unreadAnnouncements,
   };
 
@@ -395,6 +409,7 @@ export function WritersWorkspace({
               <WriterOrder
                 key={order}
                 code={order}
+                chat={chat}
                 onChange={refresh}
                 onDecline={() =>
                   void navigate({
@@ -513,7 +528,6 @@ export function WritersWorkspace({
               )}
               {view === "messages" && (
                 <WriterMessages
-                  assigned={work.assigned}
                   offers={offers}
                   messages={work.messages}
                   onAnswered={refresh}
@@ -553,23 +567,15 @@ export function WritersWorkspace({
 }
 
 function WriterMessages({
-  assigned,
   offers,
   messages,
   onAnswered,
 }: {
-  assigned: Order[];
   offers: Order[];
   messages: Work["messages"];
   onAnswered: () => void;
 }) {
   const now = useOrderClock();
-  const unread = new Map(
-    messages.map((item) => [item.assignmentId, item.messages]),
-  );
-  const conversations = assigned.filter(
-    (row) => row.assignmentId && row.stage !== "closed",
-  );
   return (
     <section className="space-y-4">
       <h1 className="font-sans text-2xl font-bold">Messages</h1>
@@ -602,6 +608,7 @@ function WriterMessages({
                   </Link>
                   <p className="mt-1 text-sm text-slate-700">
                     {formatUSD(row.feeCents / 100)}
+                    {row.estimatedPrice ? " estimated" : ""}
                     {row.writerDeadline && (
                       <>
                         {" "}
@@ -619,38 +626,50 @@ function WriterMessages({
         )}
       </section>
       <section
-        aria-label="Order conversations"
+        aria-labelledby="order-message-notifications"
         className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
       >
-        <h2 className="font-sans text-lg font-bold">Order conversations</h2>
-        {!conversations.length && (
-          <p className="text-sm text-slate-600">
-            Your assigned order chats will appear here.
-          </p>
+        <h2
+          id="order-message-notifications"
+          className="font-sans text-lg font-bold"
+        >
+          Order message notifications
+        </h2>
+        {!messages.length && (
+          <p className="text-sm text-slate-600">You’re caught up.</p>
         )}
-        <div className="divide-y divide-slate-200">
-          {conversations.map((row) => {
-            const count = unread.get(row.assignmentId ?? "") ?? 0;
+        <ul className="divide-y divide-slate-200">
+          {messages.map(({ code, channel, unread }) => {
+            const sender = channel === "team" ? "Support" : "Customer";
             return (
-              <Link
-                key={row.assignmentId}
-                to="/writers"
-                search={{ view: "messages", order: row.code }}
-                className="flex items-center gap-2 py-2.5 text-sm hover:text-indigo-800 hover:underline"
+              <li
+                key={code + ":" + channel}
+                className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
               >
-                <MessageSquare
-                  className="size-4 shrink-0 text-indigo-700"
-                  aria-hidden="true"
-                />
-                <span className="min-w-0 flex-1 wrap-anywhere font-medium">
-                  {row.code} · {row.topic || assignmentTypeLabel(row.type)}
-                </span>
-                {count > 0 && <Badge>{count} unread</Badge>}
-                <ChevronRight className="size-4 shrink-0" aria-hidden="true" />
-              </Link>
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <MessageSquare
+                    className="size-4 text-indigo-700"
+                    aria-hidden="true"
+                  />
+                  <strong>{code}</strong>
+                  <span className="text-slate-600">{sender}</span>
+                  <Badge variant={unread > 0 ? "default" : "secondary"}>
+                    {unread > 0 ? unread + " unread" : "Awaiting reply"}
+                  </Badge>
+                </div>
+                <Button asChild size="sm" variant="outline">
+                  <Link
+                    to="/writers"
+                    search={{ view: "messages", order: code, chat: channel }}
+                    aria-label={`Reply to ${sender} on ${code}`}
+                  >
+                    Reply
+                  </Link>
+                </Button>
+              </li>
             );
           })}
-        </div>
+        </ul>
       </section>
     </section>
   );
@@ -1016,6 +1035,11 @@ function OrderList({
                 </TableCell>
                 <TableCell className="font-semibold tabular-nums">
                   {formatUSD(row.feeCents / 100)}
+                  {row.estimatedPrice && (
+                    <span className="block text-xs font-normal text-slate-600">
+                      Estimate
+                    </span>
+                  )}
                 </TableCell>
                 <TableCell className="text-sm text-slate-600">
                   {row.writerDeadline &&

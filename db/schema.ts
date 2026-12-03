@@ -489,7 +489,10 @@ export const writerMessages = pgTable.withRLS('writer_messages', {
   supportName: text('support_name'),
   removedAt: timestamp('removed_at', { withTimezone: true }),
   removedBy: text('removed_by'),
+  replyRequired: boolean('reply_required').notNull().default(false),
+  deliveryVersion: integer('delivery_version'),
 }, (t) => [
+  uniqueIndex('writer_messages_delivery_once').on(t.assignmentId, t.deliveryVersion).where(sql`${t.deliveryVersion} is not null`),
   index('writer_messages_thread_idx').on(t.assignmentId, t.channel, t.id),
   check('writer_messages_channel_valid', sql`(${t.channel} = 'team' and ${t.sender} in ('staff','writer')) or (${t.channel} = 'client' and ${t.sender} in ('client','writer'))`),
 ])
@@ -510,6 +513,8 @@ export const writerAnnouncements = pgTable.withRLS('writer_announcements', {
   body: text().notNull(),
   createdBy: text('created_by').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  removedAt: timestamp('removed_at', { withTimezone: true }),
+  removedBy: text('removed_by'),
 })
 
 export const writerSupportTickets = pgTable.withRLS('writer_support_tickets', {

@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 import { LocalTime } from "@/components/local-time";
+import { RemoveFromPortal } from "@/components/remove-from-portal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,6 +27,8 @@ import {
   listWriterPayoutsForStaff,
   reviewWriterPayout,
   sendWriterAnnouncement,
+  deleteWriterAnnouncement,
+  listWriterAnnouncementsForStaff,
 } from "@/lib/writer-services.functions";
 import { writerPayoutLabels } from "@/lib/writers";
 
@@ -199,6 +202,10 @@ export function StaffWriterPayouts() {
 }
 
 export function StaffWriterAnnouncements() {
+  const { data, error, refresh } = useInboxData(
+    listWriterAnnouncementsForStaff,
+    15_000,
+  );
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
 
@@ -216,6 +223,7 @@ export function StaffWriterAnnouncements() {
         },
       });
       form.reset();
+      refresh();
       toast.success("Announcement sent to the WritersWave dashboard.");
     } catch {
       setProblem("Couldn’t publish the announcement. Try again.");
@@ -225,32 +233,87 @@ export function StaffWriterAnnouncements() {
   }
 
   return (
-    <form
-      onSubmit={send}
-      className="max-w-2xl space-y-4 rounded-xl border bg-card p-5"
-    >
-      <h3 className="font-sans text-lg font-semibold">
-        Send a writer announcement
-      </h3>
-      <p className="text-sm text-muted-foreground">
-        Publish an update to all approved writers in WritersWave.
-      </p>
-      <label className="grid gap-1.5 text-sm font-medium">
-        Title
-        <Input name="title" maxLength={120} required />
-      </label>
-      <label className="grid gap-1.5 text-sm font-medium">
-        Message
-        <Textarea name="body" maxLength={10000} required rows={5} />
-      </label>
-      {problem && (
-        <p role="alert" className="text-sm text-destructive">
-          {problem}
+    <div className="space-y-4">
+      <form
+        onSubmit={send}
+        className="max-w-2xl space-y-4 rounded-xl border bg-card p-5"
+      >
+        <h3 className="font-sans text-lg font-semibold">
+          Send a writer announcement
+        </h3>
+        <p className="text-sm text-muted-foreground">
+          Publish an update to all approved writers in WritersWave.
         </p>
-      )}
-      <Button type="submit" disabled={busy}>
-        {busy ? "Publishing…" : "Publish announcement"}
-      </Button>
-    </form>
+        <label className="grid gap-1.5 text-sm font-medium">
+          Title
+          <Input name="title" maxLength={120} required />
+        </label>
+        <label className="grid gap-1.5 text-sm font-medium">
+          Message
+          <Textarea name="body" maxLength={10000} required rows={5} />
+        </label>
+        {problem && (
+          <p role="alert" className="text-sm text-destructive">
+            {problem}
+          </p>
+        )}
+        <Button type="submit" disabled={busy}>
+          {busy ? "Publishing…" : "Publish announcement"}
+        </Button>
+      </form>
+      <section
+        className="max-w-2xl space-y-3 rounded-xl border bg-card p-5"
+        aria-labelledby="published-writer-announcements"
+      >
+        <h3
+          id="published-writer-announcements"
+          className="font-sans text-lg font-semibold"
+        >
+          Published announcements
+        </h3>
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            Announcements couldn’t load. Retrying…
+          </p>
+        )}
+        {!data && !error && (
+          <p role="status" className="text-sm text-muted-foreground">
+            Loading announcements…
+          </p>
+        )}
+        {data?.length === 0 && (
+          <p className="text-sm text-muted-foreground">
+            No published announcements.
+          </p>
+        )}
+        {data?.map((item) => (
+          <article key={item.id} className="space-y-2 rounded-lg border p-3.5">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h4 className="wrap-anywhere text-sm font-semibold">
+                  {item.title}
+                </h4>
+                <LocalTime
+                  at={item.at}
+                  className="text-xs text-muted-foreground"
+                />
+              </div>
+              <RemoveFromPortal
+                item="announcement"
+                name={item.title}
+                onRemove={async () => {
+                  await deleteWriterAnnouncement({ data: { id: item.id } });
+                  toast.success("Announcement deleted.");
+                  refresh();
+                }}
+              />
+            </div>
+            <p className="wrap-anywhere whitespace-pre-wrap text-sm text-muted-foreground">
+              {item.body}
+            </p>
+          </article>
+        ))}
+      </section>
+    </div>
   );
 }

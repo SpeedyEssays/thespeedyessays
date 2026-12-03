@@ -31,9 +31,11 @@ export function WriterChat({
     [assignmentId, channel],
   );
   const send = useCallback(
-    (body: string) =>
-      sendWriterMessage({ data: { assignmentId, channel, body } }),
-    [assignmentId, channel],
+    async (body: string) => {
+      await sendWriterMessage({ data: { assignmentId, channel, body } });
+      if (sender === "writer") onRead?.();
+    },
+    [assignmentId, channel, sender, onRead],
   );
   const markRead = useCallback(
     (through: number) =>
