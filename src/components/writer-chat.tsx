@@ -18,12 +18,14 @@ export function WriterChat({
   channel,
   sender,
   writable = true,
+  markReadOnOpen,
   onRead,
 }: {
   assignmentId: string;
   channel: WriterChannel;
   sender: "writer" | "staff" | "client";
   writable?: boolean;
+  markReadOnOpen?: boolean;
   onRead?: () => void;
 }) {
   const load = useCallback(
@@ -31,11 +33,9 @@ export function WriterChat({
     [assignmentId, channel],
   );
   const send = useCallback(
-    async (body: string) => {
-      await sendWriterMessage({ data: { assignmentId, channel, body } });
-      if (sender === "writer") onRead?.();
-    },
-    [assignmentId, channel, sender, onRead],
+    (body: string) =>
+      sendWriterMessage({ data: { assignmentId, channel, body } }),
+    [assignmentId, channel],
   );
   const markRead = useCallback(
     (through: number) =>
@@ -76,6 +76,7 @@ export function WriterChat({
             : "This conversation is read-only."
       }
       markRead={watching ? undefined : markRead}
+      markReadOnOpen={markReadOnOpen}
       onRead={onRead}
     />
   );

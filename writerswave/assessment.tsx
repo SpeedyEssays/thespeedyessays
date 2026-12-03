@@ -13,6 +13,7 @@ import {
   PenLine,
 } from "lucide-react";
 import { SignOut } from "@/components/sign-out";
+import { WriterSupportWidget } from "@/components/writer-support";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -51,6 +52,7 @@ export function WriterAssessment({ initial }: { initial: Assessment }) {
   const [assessment, setAssessment] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  const [supportOpen, setSupportOpen] = useState(false);
   const pending = assessment.stage === "review";
   const { data: decision } = useInboxData(getWriterAssessment, 15_000, pending);
   const screen = pending ? (decision ?? assessment) : assessment;
@@ -195,13 +197,15 @@ export function WriterAssessment({ initial }: { initial: Assessment }) {
     case "review":
       content = (
         <section className="grid overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-          <img
-            src={coffee}
-            alt="A writer sipping coffee beside an open notebook"
-            width={960}
-            height={640}
-            className="h-48 w-full object-cover object-[center_38%] sm:h-full"
-          />
+          <div className="flex items-center bg-[#f5f2ff]">
+            <img
+              src={coffee}
+              alt="Illustration of a writer having coffee beside a laptop"
+              width={960}
+              height={640}
+              className="aspect-[3/2] w-full object-contain"
+            />
+          </div>
           <div className="flex flex-col justify-center p-6 sm:p-8">
             <CheckCircle2
               className="size-8 text-emerald-700"
@@ -218,6 +222,16 @@ export function WriterAssessment({ initial }: { initial: Assessment }) {
               If we approve your account, we’ll email your sign-in link. Check
               your inbox and spam folder for a message from WritersWave.
             </p>
+            <Button
+              type="button"
+              variant="outline"
+              className="mt-5 self-start"
+              aria-expanded={supportOpen}
+              aria-controls={supportOpen ? "writer-support-panel" : undefined}
+              onClick={() => setSupportOpen(!supportOpen)}
+            >
+              Contact Support
+            </Button>
           </div>
         </section>
       );
@@ -273,6 +287,13 @@ export function WriterAssessment({ initial }: { initial: Assessment }) {
         {content}
       </main>
       <WriterCopyright />
+      {screen.stage === "review" && (
+        <WriterSupportWidget
+          open={supportOpen}
+          onOpenChange={setSupportOpen}
+          applicationReviewOnly
+        />
+      )}
     </div>
   );
 }

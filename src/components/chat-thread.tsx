@@ -40,6 +40,7 @@ export function ChatThread({
   feed,
   send,
   markRead,
+  markReadOnOpen = false,
   onRead,
   removeReply,
   ownSender,
@@ -56,6 +57,7 @@ export function ChatThread({
   feed?: { messages: ChatMessage[] | null; error: boolean; refresh: () => void }
   send: (body: string, attachment?: ChatAttachmentDraft) => Promise<unknown>
   markRead?: (through: number) => Promise<unknown>
+  markReadOnOpen?: boolean
   onRead?: () => void
   removeReply?: (id: number) => Promise<unknown>
   ownSender: string
@@ -126,12 +128,12 @@ export function ChatThread({
   }, [markRead])
 
   useEffect(() => {
-    if (!inView || readError || reading || !unreadThrough) return
+    if ((!inView && !markReadOnOpen) || readError || reading || !unreadThrough) return
     const frame = requestAnimationFrame(() => {
-      if (!document.hidden && document.hasFocus()) void confirmRead(unreadThrough)
+      if (!document.hidden && (markReadOnOpen || document.hasFocus())) void confirmRead(unreadThrough)
     })
     return () => cancelAnimationFrame(frame)
-  }, [messages, inView, readError, reading, unreadThrough, confirmRead])
+  }, [messages, inView, markReadOnOpen, readError, reading, unreadThrough, confirmRead])
 
   useEffect(() => {
     if (lastMessageId && log.current)

@@ -480,6 +480,7 @@ export const writerAssignments = pgTable.withRLS('writer_assignments', {
 }, (t) => [
   uniqueIndex('writer_assignments_one_live').on(t.orderId).where(sql`${t.releasedAt} is null`),
   index('writer_assignments_by_writer').on(t.writerId, t.assignedAt.desc()),
+  index('writer_assignments_open_deadline_idx').on(t.dueAt).where(sql`${t.releasedAt} is null and ${t.decision} = 'accepted'`),
   check('writer_assignments_fee_valid', sql`${t.feeCents} >= 0`),
 ])
 
@@ -526,8 +527,10 @@ export const writerMessages = pgTable.withRLS('writer_messages', {
   removedBy: text('removed_by'),
   replyRequired: boolean('reply_required').notNull().default(false),
   deliveryVersion: integer('delivery_version'),
+  overdueDeadlineAt: timestamp('overdue_deadline_at', { withTimezone: true }),
 }, (t) => [
   uniqueIndex('writer_messages_delivery_once').on(t.assignmentId, t.deliveryVersion).where(sql`${t.deliveryVersion} is not null`),
+  uniqueIndex('writer_messages_overdue_once').on(t.assignmentId, t.overdueDeadlineAt).where(sql`${t.overdueDeadlineAt} is not null`),
   index('writer_messages_thread_idx').on(t.assignmentId, t.channel, t.id),
   check('writer_messages_channel_valid', sql`(${t.channel} = 'team' and ${t.sender} in ('staff','writer')) or (${t.channel} = 'client' and ${t.sender} in ('client','writer'))`),
 ])
@@ -560,7 +563,9 @@ export const writerSupportTickets = pgTable.withRLS('writer_support_tickets', {
   status: text().$type<'open' | 'resolved'>().notNull().default('open'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-})
+}, (t) => [
+  check('writer_support_tickets_category_check', sql`${t.category} in ('payout','order','account','other','application-review')`),
+])
 
 export const writerTicketMessages = pgTable.withRLS('writer_ticket_messages', {
   id: serial().primaryKey(),

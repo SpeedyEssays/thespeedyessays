@@ -19,6 +19,7 @@ import type { WriterFileKind } from "./writers";
 const kinds = [
   "all",
   "applicants",
+  "assignment",
   "extension",
   "submission",
   "message",
@@ -47,38 +48,49 @@ export const listStaffWriterActivity = createServerFn({ method: "GET" })
       amount: number | null;
       name: string | null;
       fileKind: WriterFileKind | null;
+      decision: "offered" | "accepted" | null;
       at: Date;
     }>(sql`
       with activity as (
         select 'applicants' as kind, 'a:' || orders.id as id, orders.id as order_id,
-          count(*)::integer as amount, null::text as name, null::text as file_kind, max(writer_applications.applied_at) as activity_at
+          count(*)::integer as amount, null::text as name, null::text as file_kind,
+          null::text as decision, max(writer_applications.applied_at) as activity_at
         from ${writerApplications}
         join ${orders} on orders.id = writer_applications.order_id
         join ${writerProfiles} on writer_profiles.user_id = writer_applications.writer_id
         where writer_profiles.status = 'active' and ${marketOrderFilter(db, new Date())}
         group by orders.id
         union all
+        select 'assignment', 'w:' || writer_assignments.id, writer_assignments.order_id,
+          null, writer_profiles.name, null, writer_assignments.decision,
+          coalesce(writer_assignments.decided_at, writer_assignments.assigned_at)
+        from ${writerAssignments}
+        join ${writerProfiles} on writer_profiles.user_id = writer_assignments.writer_id
+        join ${orders} on orders.id = writer_assignments.order_id
+        where writer_assignments.released_at is null
+          and writer_assignments.decision in ('offered', 'accepted') and orders.status <> 'cancelled'
+        union all
         select 'extension', 'e:' || writer_extensions.id, writer_assignments.order_id,
-          null, writer_profiles.name, null, writer_extensions.requested_at
+          null, writer_profiles.name, null, null, writer_extensions.requested_at
         from ${writerExtensions}
         join ${writerAssignments} on writer_assignments.id = writer_extensions.assignment_id
         join ${writerProfiles} on writer_profiles.user_id = writer_assignments.writer_id
         where writer_extensions.status = 'pending' and writer_assignments.released_at is null
         union all
         select 'submission', 's:' || writer_files.id, writer_assignments.order_id,
-          null, writer_files.name, writer_files.kind, writer_files.created_at
+          null, writer_files.name, writer_files.kind, null, writer_files.created_at
         from ${writerFiles}
         join ${writerAssignments} on writer_assignments.id = writer_files.assignment_id
         union all
         select 'message', 'm:' || writer_assignments.order_id, writer_assignments.order_id,
-          count(*)::integer, null, null, max(writer_messages.created_at)
+          count(*)::integer, null, null, null, max(writer_messages.created_at)
         from ${writerMessages}
         join ${writerAssignments} on writer_assignments.id = writer_messages.assignment_id
         where writer_messages.sender = 'writer' and writer_messages.channel = 'team'
           and writer_messages.read_at is null and writer_assignments.released_at is null
         group by writer_assignments.order_id
       )
-      select id, order_id as "orderId", kind, amount, name, file_kind as "fileKind", activity_at as at
+      select id, order_id as "orderId", kind, amount, name, file_kind as "fileKind", decision, activity_at as at
       from activity
       where (${data.kind} = 'all' or kind = ${data.kind})
         and (${!data.order} or order_id = ${orderId ?? 0})

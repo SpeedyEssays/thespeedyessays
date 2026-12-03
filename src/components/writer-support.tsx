@@ -108,13 +108,16 @@ function TicketItem({
 export function WriterSupportWidget({
   open,
   onOpenChange,
+  applicationReviewOnly = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  applicationReviewOnly?: boolean;
 }) {
   const { data, error, refresh } = useInboxData(
     listWriterTickets,
     open ? 8_000 : 30_000,
+    open || !applicationReviewOnly,
   );
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [newTicket, setNewTicket] = useState(false);
@@ -131,7 +134,9 @@ export function WriterSupportWidget({
     try {
       const ticket = await createWriterTicket({
         data: {
-          category: fields.get("category") as WriterTicketCategory,
+          category: applicationReviewOnly
+            ? "application-review"
+            : (fields.get("category") as WriterTicketCategory),
           subject: String(fields.get("subject") ?? ""),
           body: String(fields.get("body") ?? ""),
         },
@@ -195,26 +200,37 @@ export function WriterSupportWidget({
             {newTicket ? (
               <form className="space-y-3" onSubmit={submit}>
                 <h3 className="font-sans font-semibold">New support ticket</h3>
-                <label className="grid gap-1 text-sm font-medium">
-                  Category
-                  <select
-                    name="category"
-                    className="h-9 rounded-md border bg-white px-2"
-                    defaultValue="other"
-                  >
-                    {writerTicketCategories.map((category) => (
-                      <option key={category} value={category}>
-                        {writerTicketLabels[category]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                {applicationReviewOnly ? (
+                  <Badge variant="secondary">Application review</Badge>
+                ) : (
+                  <label className="grid gap-1 text-sm font-medium">
+                    Category
+                    <select
+                      name="category"
+                      className="h-9 rounded-md border bg-white px-2"
+                      defaultValue="other"
+                    >
+                      {writerTicketCategories
+                        .filter((category) => category !== "application-review")
+                        .map((category) => (
+                          <option key={category} value={category}>
+                            {writerTicketLabels[category]}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                )}
                 <label className="grid gap-1 text-sm font-medium">
                   Subject
                   <Input
                     name="subject"
                     maxLength={100}
                     required
+                    defaultValue={
+                      applicationReviewOnly
+                        ? "Application review status"
+                        : undefined
+                    }
                     placeholder="What can we help with?"
                   />
                 </label>
@@ -222,7 +238,11 @@ export function WriterSupportWidget({
                   Message
                   <Textarea
                     name="body"
-                    placeholder="Include the order number if this is about an order."
+                    placeholder={
+                      applicationReviewOnly
+                        ? "Ask about the status or timing of your application review."
+                        : "Include the order number if this is about an order."
+                    }
                     required
                   />
                 </label>
@@ -272,8 +292,9 @@ export function WriterSupportWidget({
                 </div>
                 {data?.length === 0 && (
                   <p className="text-sm text-slate-600">
-                    Open a ticket for payout, account, or order help. Replies
-                    appear here.
+                    {applicationReviewOnly
+                      ? "Ask Support about your application review. Replies appear here."
+                      : "Open a ticket for payout, account, or order help. Replies appear here."}
                   </p>
                 )}
                 {!data && !error && (
@@ -293,23 +314,25 @@ export function WriterSupportWidget({
           </div>
         </section>
       )}
-      <Button
-        type="button"
-        className="h-11 rounded-full bg-[#283877] px-4 text-white shadow-lg hover:bg-indigo-800"
-        aria-expanded={open}
-        aria-controls={open ? "writer-support-panel" : undefined}
-        onClick={() => onOpenChange(!open)}
-      >
-        <MessageSquare /> Writer Support
-        {unread > 0 && (
-          <span
-            className="rounded-full bg-white px-2 py-0.5 text-xs font-bold text-indigo-900"
-            aria-label={unread + " unread replies"}
-          >
-            {unread}
-          </span>
-        )}
-      </Button>
+      {!applicationReviewOnly && (
+        <Button
+          type="button"
+          className="h-11 rounded-full bg-[#283877] px-4 text-white shadow-lg hover:bg-indigo-800"
+          aria-expanded={open}
+          aria-controls={open ? "writer-support-panel" : undefined}
+          onClick={() => onOpenChange(!open)}
+        >
+          <MessageSquare /> Writer Support
+          {unread > 0 && (
+            <span
+              className="rounded-full bg-white px-2 py-0.5 text-xs font-bold text-indigo-900"
+              aria-label={unread + " unread replies"}
+            >
+              {unread}
+            </span>
+          )}
+        </Button>
+      )}
     </div>
   );
 }

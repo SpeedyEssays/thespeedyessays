@@ -341,16 +341,11 @@ export async function writerMessageNotifications(
   const unread = sql<number>`(count(*) filter (
     where ${writerMessages.sender} <> 'writer' and ${writerMessages.readAt} is null
   ))::integer`;
-  const awaitingReply = sql<boolean>`
-    coalesce(max(${writerMessages.id}) filter (where ${writerMessages.replyRequired}), 0)
-      > coalesce(max(${writerMessages.id}) filter (where ${writerMessages.sender} = 'writer'), 0)
-  `;
   const rows = await db
     .select({
       orderId: writerAssignments.orderId,
       channel: writerMessages.channel,
       unread,
-      awaitingReply,
     })
     .from(writerMessages)
     .innerJoin(
@@ -371,10 +366,10 @@ export async function writerMessageNotifications(
       writerMessages.assignmentId,
       writerMessages.channel,
     )
-    .having(sql`${unread} > 0 or (${awaitingReply})`)
+    .having(sql`${unread} > 0`)
     .orderBy(
       desc(
-        sql`max(${writerMessages.id}) filter (where ${writerMessages.sender} <> 'writer')`,
+        sql`max(${writerMessages.id}) filter (where ${writerMessages.sender} <> 'writer' and ${writerMessages.readAt} is null)`,
       ),
     );
   return rows.map(({ orderId, ...row }) => ({

@@ -296,7 +296,7 @@ export function WritersWorkspace({
     "in-progress": inProgress.length,
     revision: revisions.length,
     assignments: offers.length + inReview,
-    messages: offers.length + work.messageCount,
+    messages: work.messageCount,
     announcements: unreadAnnouncements,
   };
 
@@ -636,17 +636,15 @@ function WriterMessages({
                   />
                   <strong>{code}</strong>
                   <span className="text-slate-600">{sender}</span>
-                  <Badge variant={unread > 0 ? "default" : "secondary"}>
-                    {unread > 0 ? unread + " unread" : "Awaiting reply"}
-                  </Badge>
+                  <Badge>{unread} unread</Badge>
                 </div>
                 <Button asChild size="sm" variant="outline">
                   <Link
                     to="/writers"
                     search={{ view: "messages", order: code, chat: channel }}
-                    aria-label={`Reply to ${sender} on ${code}`}
+                    aria-label={`Open ${sender} messages on ${code}`}
                   >
-                    Reply
+                    Open chat
                   </Link>
                 </Button>
               </li>

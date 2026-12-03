@@ -6,6 +6,7 @@ import {
   FileText,
   MessageSquare,
   RotateCw,
+  UserRoundCheck,
 } from "lucide-react";
 import { LocalTime } from "@/components/local-time";
 import { Badge } from "@/components/ui/badge";
@@ -27,12 +28,14 @@ type Query = Parameters<typeof listStaffWriterActivity>[0]["data"];
 const activityLabels = {
   all: "All activity",
   applicants: "Order applicants",
+  assignment: "Assigned orders",
   extension: "Extension request",
   submission: "File submission",
   message: "Unread messages",
 } as const;
 const activityIcons = {
   applicants: ClipboardList,
+  assignment: UserRoundCheck,
   extension: Clock3,
   submission: FileText,
   message: MessageSquare,
@@ -169,6 +172,13 @@ function ActivityRows({
                     <Badge>{item.amount} unread</Badge>
                   )}
                   {item.name && <div className="font-medium">{item.name}</div>}
+                  {item.decision && (
+                    <div className="text-xs text-muted-foreground">
+                      {item.decision === "offered"
+                        ? "Awaiting writer confirmation"
+                        : "Accepted by writer"}
+                    </div>
+                  )}
                   {item.fileKind && (
                     <div className="text-xs text-muted-foreground">
                       {writerFileLabels[item.fileKind]}

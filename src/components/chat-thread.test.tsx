@@ -15,6 +15,38 @@ vi.mock("@/lib/chat.functions", () => ({
   updateChatTyping: vi.fn(),
 }));
 
+it("marks a writer notification read after opening its chat without sending a reply", async () => {
+  const markRead = vi.fn().mockResolvedValue(undefined);
+  const onRead = vi.fn();
+  const send = vi.fn();
+  render(
+    <ChatThread
+      load={async () => [
+        {
+          id: 27,
+          sender: "staff",
+          body: "Your order is overdue.",
+          supportName: "WritersWave",
+          at: "2026-12-03T04:00:00.000Z",
+          readAt: null,
+        },
+      ]}
+      ownSender="writer"
+      otherLabel="Support"
+      emptyText="No messages"
+      writerConversation
+      send={send}
+      markRead={markRead}
+      markReadOnOpen
+      onRead={onRead}
+    />,
+  );
+  expect(await screen.findByText("Your order is overdue.")).toBeVisible();
+  await waitFor(() => expect(onRead).toHaveBeenCalledOnce());
+  expect(markRead).toHaveBeenCalledExactlyOnceWith(27);
+  expect(send).not.toHaveBeenCalled();
+});
+
 it.each([
   ["client", "Support", { scope: "order", id: "SE-48001" }],
   [

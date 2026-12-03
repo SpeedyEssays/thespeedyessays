@@ -219,10 +219,7 @@ export const getWriterWorkspace = createServerFn({ method: "GET" })
         balanceCents,
         deliveredCents: totals?.delivered ?? 0,
         messages,
-        messageCount: messages.reduce(
-          (total, item) => total + Math.max(item.unread, 1),
-          0,
-        ),
+        messageCount: new Set(messages.map((item) => item.code)).size,
         feedback: feedback.map(({ orderId, at, ...item }) => ({
           ...item,
           code: orderCode(orderId),
@@ -687,7 +684,6 @@ export const sendWriterMessage = createServerFn({ method: "POST" })
         assignmentId: data.assignmentId,
         channel: data.channel,
         sender: actor.sender,
-        replyRequired: actor.sender !== "writer",
         body: actor.sender === "staff" ? greetWriter(data.body) : data.body,
         supportName: supportName?.data,
       });

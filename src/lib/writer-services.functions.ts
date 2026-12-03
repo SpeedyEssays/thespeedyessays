@@ -4,12 +4,14 @@ import { z } from "zod";
 import { getDb } from "../../db";
 import {
   writerAnnouncements,
+  writerAssessments,
   writerPayoutAccounts,
   writerProfiles,
   writerSupportTickets,
   writerTicketMessages,
 } from "../../db/schema";
 import { messageBody } from "./chat-message";
+import { writerAccountBlocked } from "./portal-access";
 import {
   requireAdmin,
   requireUser,
@@ -290,6 +292,32 @@ function ticketUnread(db: WriterDb, other: "staff" | "writer") {
     .as("unread_ticket_messages");
 }
 
+async function writerTicketScope(db: WriterDb, writerId: string, lock = false) {
+  const statusQuery = db
+    .select({ status: writerProfiles.status })
+    .from(writerProfiles)
+    .where(eq(writerProfiles.userId, writerId));
+  const [writer] = lock ? await statusQuery.for("share") : await statusQuery;
+  if (writer?.status === "active") return "workspace";
+  if (writer?.status === "blocked") throw new Error(writerAccountBlocked);
+  if (writer?.status === "pending") {
+    const [review] = await db
+      .select({ writerId: writerAssessments.writerId })
+      .from(writerAssessments)
+      .where(
+        and(
+          eq(writerAssessments.writerId, writerId),
+          isNotNull(writerAssessments.essaySubmittedAt),
+          isNull(writerAssessments.declinedAt),
+        ),
+      );
+    if (review) return "application-review";
+  }
+  throw new Error(
+    "You can open an application review ticket after submitting your essay.",
+  );
+}
+
 async function ticketAccess(
   db: WriterDb,
   user: SessionUser,
@@ -297,11 +325,9 @@ async function ticketAccess(
   lock = false,
 ) {
   const staff = user.isAdmin && !user.isWriter;
-  if (!staff) {
-    if (!user.isWriter || user.isAdmin)
-      throw new Error("This ticket is unavailable.");
-    await ensureActiveWriter(db, user.id, lock);
-  }
+  if (!staff && (!user.isWriter || user.isAdmin))
+    throw new Error("This ticket is unavailable.");
+  const scope = staff ? null : await writerTicketScope(db, user.id, lock);
   const query = db
     .select(ticketView)
     .from(writerSupportTickets)
@@ -309,6 +335,9 @@ async function ticketAccess(
       and(
         eq(writerSupportTickets.id, id),
         staff ? undefined : eq(writerSupportTickets.writerId, user.id),
+        scope === "application-review"
+          ? eq(writerSupportTickets.category, scope)
+          : undefined,
       ),
     );
   const [ticket] = lock ? await query.for("update") : await query;
@@ -320,7 +349,7 @@ export const listWriterTickets = createServerFn({ method: "GET" })
   .middleware([requireWriter])
   .handler(async ({ context }) => {
     const db = getDb();
-    await ensureActiveWriter(db, context.user.id);
+    const scope = await writerTicketScope(db, context.user.id);
     const unread = ticketUnread(db, "staff");
     const tickets = await db
       .select({
@@ -329,7 +358,14 @@ export const listWriterTickets = createServerFn({ method: "GET" })
       })
       .from(writerSupportTickets)
       .leftJoin(unread, eq(unread.ticketId, writerSupportTickets.id))
-      .where(eq(writerSupportTickets.writerId, context.user.id))
+      .where(
+        and(
+          eq(writerSupportTickets.writerId, context.user.id),
+          scope === "application-review"
+            ? eq(writerSupportTickets.category, scope)
+            : undefined,
+        ),
+      )
       .orderBy(
         desc(writerSupportTickets.updatedAt),
         desc(writerSupportTickets.id),
@@ -378,7 +414,16 @@ export const createWriterTicket = createServerFn({ method: "POST" })
   )
   .handler(({ data, context }) =>
     getDb().transaction(async (tx) => {
-      await ensureActiveWriter(tx, context.user.id, true);
+      const scope = await writerTicketScope(tx, context.user.id, true);
+      const isReviewTicket = data.category === "application-review";
+      if (scope === "application-review" && !isReviewTicket)
+        throw new Error(
+          "Choose Application review for questions about your writer application.",
+        );
+      if (scope === "workspace" && isReviewTicket)
+        throw new Error(
+          "Application review tickets are for applicants awaiting a decision.",
+        );
       const [ticket] = await tx
         .insert(writerSupportTickets)
         .values({

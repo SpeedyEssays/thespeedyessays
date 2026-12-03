@@ -406,6 +406,7 @@ export function WriterOrder({
                     assignmentId={assignmentId}
                     channel="team"
                     sender="writer"
+                    markReadOnOpen={chat === "team"}
                     onRead={onChange}
                   />
                 </TabsContent>
@@ -425,6 +426,7 @@ export function WriterOrder({
                       assignmentId={assignmentId}
                       channel="client"
                       sender="writer"
+                      markReadOnOpen={chat === "client"}
                       onRead={onChange}
                     />
                   </TabsContent>

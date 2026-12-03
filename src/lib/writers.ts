@@ -25,6 +25,7 @@ export const writerPayoutLabels: Record<WriterPayoutMethod, string> = {
 };
 
 export const writerTicketCategories = [
+  "application-review",
   "payout",
   "order",
   "account",
@@ -32,6 +33,7 @@ export const writerTicketCategories = [
 ] as const;
 export type WriterTicketCategory = (typeof writerTicketCategories)[number];
 export const writerTicketLabels: Record<WriterTicketCategory, string> = {
+  "application-review": "Application review",
   payout: "Payout details",
   order: "Order concern",
   account: "Account help",
