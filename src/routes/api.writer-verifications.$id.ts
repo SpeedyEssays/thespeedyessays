@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../../db";
 import {
@@ -35,7 +35,11 @@ export const Route = createFileRoute("/api/writer-verifications/$id")({
           .where(
             and(
               eq(writerVerificationEvidence.verificationId, params.id),
-              eq(writerVerifications.status, "submitted"),
+              inArray(writerVerifications.status, [
+                "submitted",
+                "cleared",
+                "blocked",
+              ]),
             ),
           );
         if (!file?.bytes || !file.name) return missing();

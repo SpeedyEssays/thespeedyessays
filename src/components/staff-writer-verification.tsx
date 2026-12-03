@@ -2,7 +2,10 @@ import { useCallback, useState, type FormEvent } from "react";
 import { Download, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { LocalTime } from "@/components/local-time";
-import { Badge } from "@/components/ui/badge";
+import {
+  VerificationHistoryTable,
+  VerificationStatusBadge,
+} from "@/components/writer-verification-center";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -15,7 +18,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useInboxData } from "@/lib/use-inbox-data";
 import {
-  getStaffWriterVerification,
+  listStaffWriterVerifications,
   requestWriterVerification,
   reviewWriterVerification,
 } from "@/lib/writer-verification.functions";
@@ -45,15 +48,15 @@ export function StaffWriterVerificationDialog({
   onChange: () => void;
 }) {
   const load = useCallback(
-    async () => ({
-      request: await getStaffWriterVerification({ data: { writerId } }),
-    }),
+    () => listStaffWriterVerifications({ data: { writerId } }),
     [writerId],
   );
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const review = useInboxData(load, 8_000, mode === "review");
-  const request = review.data?.request;
+  const [selectedId, setSelectedId] = useState<string>();
+  const request =
+    review.data?.find((entry) => entry.id === selectedId) ?? review.data?.[0];
   const open =
     request?.status === "requested" || request?.status === "submitted";
 
@@ -123,12 +126,17 @@ export function StaffWriterVerificationDialog({
         if (!show && !busy) onClose();
       }}
     >
-      <DialogContent className="max-h-[90dvh] overflow-auto sm:max-w-lg">
+      <DialogContent
+        className={
+          "max-h-[90dvh] overflow-auto " +
+          (mode === "review" ? "sm:max-w-3xl" : "sm:max-w-lg")
+        }
+      >
         <DialogHeader>
           <DialogTitle>
             {mode === "request"
               ? "Request account verification"
-              : "Review account verification"}
+              : "Verification Center"}
           </DialogTitle>
           <DialogDescription>{writerName}</DialogDescription>
         </DialogHeader>
@@ -234,30 +242,25 @@ export function StaffWriterVerificationDialog({
                   : "Loading verification…"}
               </p>
             )}
+            {review.data && review.data.length > 0 && (
+              <VerificationHistoryTable
+                entries={review.data}
+                selectedId={request?.id}
+                onSelect={(id) => {
+                  if (!busy) {
+                    setSelectedId(id);
+                    setProblem("");
+                  }
+                }}
+              />
+            )}
             {request && (
               <div className="space-y-4 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <strong>
                     {writerVerificationReasonLabels[request.reason]}
                   </strong>
-                  <Badge
-                    variant={
-                      request.status === "expired" ||
-                      request.status === "blocked"
-                        ? "destructive"
-                        : "secondary"
-                    }
-                  >
-                    {request.status === "submitted"
-                      ? "Response received"
-                      : request.status === "requested"
-                        ? "Awaiting response"
-                        : request.status === "expired"
-                          ? "Deadline missed"
-                          : request.status === "cleared"
-                            ? "Cleared"
-                            : "Blocked"}
-                  </Badge>
+                  <VerificationStatusBadge entry={request} />
                 </div>
                 <p className="text-muted-foreground">
                   Deadline{" "}
@@ -280,35 +283,32 @@ export function StaffWriterVerificationDialog({
                     submission.
                   </p>
                 )}
-                {request.status === "submitted" && (
+                {request.submitted && (
                   <section className="space-y-2 rounded-lg border bg-muted/40 p-3">
                     <h3 className="font-sans font-semibold">Writer response</h3>
-                    {request.submitted && (
-                      <LocalTime
-                        at={request.submitted}
-                        className="text-xs text-muted-foreground"
-                      />
-                    )}
+                    <LocalTime
+                      at={request.submitted}
+                      className="text-xs text-muted-foreground"
+                    />
                     {request.note && (
                       <p className="wrap-anywhere whitespace-pre-wrap">
                         {request.note}
                       </p>
                     )}
                     {request.documentName && (
-                      <>
+                      <div className="flex flex-wrap items-center gap-2">
                         <Button asChild variant="outline" size="sm">
                           <a
                             href={"/api/writer-verifications/" + request.id}
                             aria-label={"Download " + request.documentName}
                           >
-                            <Download aria-hidden="true" /> Download
-                            verification document
+                            <Download aria-hidden="true" /> Download document
                           </a>
                         </Button>
-                        <p className="text-xs text-muted-foreground">
-                          The document is removed when you complete the review.
-                        </p>
-                      </>
+                        <span className="wrap-anywhere text-xs text-muted-foreground">
+                          {request.documentName}
+                        </span>
+                      </div>
                     )}
                   </section>
                 )}

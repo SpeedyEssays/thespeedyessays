@@ -8,6 +8,7 @@ import {
   writerVerifications,
 } from "../../db/schema";
 import { requireAdmin, requireWriterAccount } from "./identity.functions";
+import { saveWriterVerification } from "./writer-verification.server";
 import {
   maxWriterVerificationFileBytes,
   writerVerificationEvidenceKinds,
@@ -23,21 +24,39 @@ const verificationFields = {
   evidenceKind: writerVerifications.evidenceKind,
   instructions: writerVerifications.instructions,
   status: writerVerifications.status,
+  requested: writerVerifications.createdAt,
   deadline: writerVerifications.dueAt,
   submitted: writerVerifications.submittedAt,
   reviewed: writerVerifications.reviewedAt,
 };
 
 function verificationView<
-  T extends { deadline: Date; submitted: Date | null; reviewed: Date | null },
->({ deadline, submitted, reviewed, ...record }: T) {
+  T extends {
+    requested: Date;
+    deadline: Date;
+    submitted: Date | null;
+    reviewed: Date | null;
+  },
+>({ requested, deadline, submitted, reviewed, ...record }: T) {
   return {
     ...record,
+    requested: requested.toISOString(),
     deadline: deadline.toISOString(),
     submitted: submitted?.toISOString() ?? null,
     reviewed: reviewed?.toISOString() ?? null,
   };
 }
+
+export const listMyWriterVerifications = createServerFn({ method: "GET" })
+  .middleware([requireWriterAccount])
+  .handler(async ({ context }) => {
+    const requests = await getDb()
+      .select(verificationFields)
+      .from(writerVerifications)
+      .where(eq(writerVerifications.writerId, context.user.id))
+      .orderBy(desc(writerVerifications.createdAt));
+    return requests.map(verificationView);
+  });
 
 export const getWriterVerification = createServerFn({ method: "GET" })
   .middleware([requireWriterAccount])
@@ -126,10 +145,13 @@ async function readVerificationDocument(file: File) {
       ? "_"
       : char,
   )
+    .slice(0, 200)
     .join("")
-    .trim()
-    .slice(0, 200);
-  return { document: bytes, documentName: name };
+    .trim();
+  return {
+    name: name || "verification." + extension,
+    base64: bytes.toString("base64"),
+  };
 }
 
 export const submitWriterVerification = createServerFn({ method: "POST" })
@@ -140,69 +162,21 @@ export const submitWriterVerification = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     if (context.user.writerStatus !== "restricted")
       throw new Error("This verification request is unavailable.");
-    const evidence = data.document
-      ? await readVerificationDocument(data.document)
-      : null;
-    return getDb().transaction(async (tx) => {
-      const [writer] = await tx
-        .select({ status: writerProfiles.status })
-        .from(writerProfiles)
-        .where(eq(writerProfiles.userId, context.user.id))
-        .for("update");
-      if (writer?.status !== "restricted")
-        throw new Error("This verification request is unavailable.");
-      const [request] = await tx
-        .select({
-          status: writerVerifications.status,
-          kind: writerVerifications.evidenceKind,
-        })
-        .from(writerVerifications)
-        .where(
-          and(
-            eq(writerVerifications.id, data.id),
-            eq(writerVerifications.writerId, context.user.id),
-          ),
-        );
-      if (request?.status === "submitted") return { submitted: true };
-      if (request?.status !== "requested")
-        throw new Error("This verification request is unavailable.");
-      if (request.kind === "written" && !data.note)
-        throw new Error("Enter the written response requested by Support.");
-      if (request.kind !== "written" && !evidence)
-        throw new Error("Choose the document requested by Support.");
-
-      const [submitted] = await tx
-        .update(writerVerifications)
-        .set({ status: "submitted", submittedAt: sql`statement_timestamp()` })
-        .where(
-          and(
-            eq(writerVerifications.id, data.id),
-            gt(writerVerifications.dueAt, sql`statement_timestamp()`),
-          ),
-        )
-        .returning({ id: writerVerifications.id });
-      if (!submitted) throw new Error("The verification deadline has passed.");
-
-      try {
-        await tx.insert(writerVerificationEvidence).values({
-          verificationId: submitted.id,
-          note: data.note,
-          ...(request.kind !== "written" ? evidence : null),
-        });
-      } catch {
-        throw new Error(
-          "Your verification response couldn’t be saved. Please try again.",
-        );
-      }
-      return { submitted: true };
+    return saveWriterVerification({
+      id: data.id,
+      writerId: context.user.id,
+      note: data.note,
+      document: data.document
+        ? await readVerificationDocument(data.document)
+        : null,
     });
   });
 
-export const getStaffWriterVerification = createServerFn({ method: "GET" })
+export const listStaffWriterVerifications = createServerFn({ method: "GET" })
   .middleware([requireAdmin])
   .validator(writerInput)
   .handler(async ({ data }) => {
-    const [request] = await getDb()
+    const requests = await getDb()
       .select({
         ...verificationFields,
         note: writerVerificationEvidence.note,
@@ -214,9 +188,8 @@ export const getStaffWriterVerification = createServerFn({ method: "GET" })
         eq(writerVerificationEvidence.verificationId, writerVerifications.id),
       )
       .where(eq(writerVerifications.writerId, data.writerId))
-      .orderBy(desc(writerVerifications.createdAt))
-      .limit(1);
-    return request ? verificationView(request) : null;
+      .orderBy(desc(writerVerifications.createdAt));
+    return requests.map(verificationView);
   });
 
 export const reviewWriterVerification = createServerFn({ method: "POST" })
@@ -263,9 +236,6 @@ export const reviewWriterVerification = createServerFn({ method: "POST" })
         throw new Error(
           "This request has changed. Refresh the writer account and try again.",
         );
-      await tx
-        .delete(writerVerificationEvidence)
-        .where(eq(writerVerificationEvidence.verificationId, request.id));
       await tx
         .update(writerProfiles)
         .set({ status: data.outcome === "cleared" ? "active" : "blocked" })

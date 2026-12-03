@@ -12,6 +12,7 @@ import { SignOut } from "@/components/sign-out";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { WriterVerificationCenter } from "@/components/writer-verification-center";
 import { WriterSupportWidget } from "@/components/writer-support";
 import { handlePortalSessionError } from "@/lib/portal-toasts";
 import { useInboxData } from "@/lib/use-inbox-data";
@@ -51,12 +52,15 @@ export function WriterVerification({ initial }: { initial: Verification }) {
   const [received, setReceived] = useState(false);
   const [problem, setProblem] = useState("");
   const [supportOpen, setSupportOpen] = useState(false);
+  const underReview = received || request?.status === "submitted";
+  const VerificationIcon = underReview ? CheckCircle2 : ShieldAlert;
 
   useEffect(() => {
-    toast.warning("Verification for your account is required.", {
-      id: "writer-verification-required",
-    });
-  }, []);
+    if (initial?.status === "requested")
+      toast.warning("Verification for your account is required.", {
+        id: "writer-verification-required",
+      });
+  }, [initial?.status]);
 
   useEffect(() => {
     if (deadlineReached) refresh();
@@ -82,9 +86,9 @@ export function WriterVerification({ initial }: { initial: Verification }) {
     } catch (error) {
       if (!handlePortalSessionError(error))
         setProblem(
-          error instanceof Error
+          error instanceof Error && !error.message.startsWith("Failed query:")
             ? error.message
-            : "Your response could not be sent.",
+            : "We couldn’t confirm your submission. Refresh the page and try again.",
         );
       refresh();
     } finally {
@@ -100,17 +104,22 @@ export function WriterVerification({ initial }: { initial: Verification }) {
           <SignOut />
         </div>
       </header>
-      <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-8 sm:py-12">
+      <main className="mx-auto w-full max-w-3xl flex-1 space-y-5 px-5 py-8 sm:py-12">
         <section
           className="overflow-hidden rounded-2xl border border-indigo-100 bg-white shadow-sm"
           aria-labelledby="verification-heading"
         >
           <div
-            className="flex items-start gap-4 bg-amber-50 px-5 py-6 text-amber-950 sm:px-8"
-            role="alert"
+            className={
+              "flex items-start gap-4 px-5 py-6 sm:px-8 " +
+              (underReview
+                ? "bg-emerald-50 text-emerald-950"
+                : "bg-amber-50 text-amber-950")
+            }
+            role={underReview ? "status" : "alert"}
           >
-            <ShieldAlert
-              className="mt-0.5 size-6 shrink-0 text-amber-800"
+            <VerificationIcon
+              className="mt-0.5 size-6 shrink-0"
               aria-hidden="true"
             />
             <div>
@@ -118,11 +127,14 @@ export function WriterVerification({ initial }: { initial: Verification }) {
                 id="verification-heading"
                 className="font-sans text-xl font-bold sm:text-2xl"
               >
-                Verification for your account is required
+                {underReview
+                  ? "Verification under review"
+                  : "Verification for your account is required"}
               </h1>
               <p className="mt-1 text-sm">
-                Support has paused your workspace access while they review your
-                account.
+                {underReview
+                  ? "Support received your submission. Reviews usually take up to 24 hours."
+                  : "Support has paused your workspace access while they review your account."}
               </p>
             </div>
           </div>
@@ -163,21 +175,7 @@ export function WriterVerification({ initial }: { initial: Verification }) {
                     {request.instructions}
                   </p>
                 </div>
-                {received || request.status === "submitted" ? (
-                  <div
-                    className="flex gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950"
-                    role="status"
-                  >
-                    <CheckCircle2
-                      className="size-5 shrink-0"
-                      aria-hidden="true"
-                    />
-                    <p>
-                      <strong>Response received.</strong> Support will review it
-                      before opening your workspace again.
-                    </p>
-                  </div>
-                ) : (
+                {!underReview && (
                   <form onSubmit={submit} className="space-y-4 border-t pt-4">
                     <p className="text-sm text-slate-700">
                       Submit the requested information by the deadline to avoid
@@ -194,8 +192,8 @@ export function WriterVerification({ initial }: { initial: Verification }) {
                           disabled={deadlineReached || busy}
                         />
                         <span className="text-xs font-normal text-slate-600">
-                          PDF, JPEG or PNG up to 5 MB. Visible to Support during
-                          review.
+                          PDF, JPEG or PNG up to 5 MB. Stored privately for
+                          Support.
                         </span>
                       </label>
                     )}
@@ -250,6 +248,9 @@ export function WriterVerification({ initial }: { initial: Verification }) {
             </div>
           </div>
         </section>
+        <WriterVerificationCenter
+          key={request?.id + (underReview ? ":submitted" : ":requested")}
+        />
       </main>
       <WriterCopyright />
       <WriterSupportWidget

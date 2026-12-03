@@ -70,7 +70,7 @@ export const listStaffWriters = createServerFn({ method: "GET" })
       left join lateral (
         select status from public.writer_verifications
         where writer_id = w.user_id order by created_at desc limit 1
-      ) v on w.status in ('restricted', 'blocked')
+      ) v on true
       where a.deleted_at is null and a.raw_app_meta_data->'roles' ? 'writer'
         and not (a.raw_app_meta_data->'roles' ? 'admin')
       order by case

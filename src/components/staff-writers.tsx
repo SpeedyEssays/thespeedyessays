@@ -97,9 +97,10 @@ export function StaffWriters({ canManageStaff }: { canManageStaff: boolean }) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Writer | null>(null);
-  const [verificationWriter, setVerificationWriter] = useState<Writer | null>(
-    null,
-  );
+  const [verificationDialog, setVerificationDialog] = useState<{
+    writer: Writer;
+    mode: "request" | "review";
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [blockReason, setBlockReason] = useState<WriterBlockReason | "">("");
@@ -309,16 +310,18 @@ export function StaffWriters({ canManageStaff }: { canManageStaff: boolean }) {
                                 ? "Verification required"
                                 : writer.status}
                           </Badge>
-                          {writer.verificationStatus === "submitted" && (
-                            <p className="mt-1 text-xs text-emerald-800">
-                              Response received
-                            </p>
-                          )}
-                          {writer.verificationStatus === "expired" && (
-                            <p className="mt-1 text-xs text-muted-foreground">
-                              Verification deadline missed
-                            </p>
-                          )}
+                          {writer.status === "restricted" &&
+                            writer.verificationStatus === "submitted" && (
+                              <p className="mt-1 text-xs text-emerald-800">
+                                Response received
+                              </p>
+                            )}
+                          {writer.status === "blocked" &&
+                            writer.verificationStatus === "expired" && (
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                Verification deadline missed
+                              </p>
+                            )}
                         </TableCell>
                         <TableCell>
                           {writer.status === "pending"
@@ -359,10 +362,24 @@ export function StaffWriters({ canManageStaff }: { canManageStaff: boolean }) {
                                       : "Review application"}
                                 </Button>
                               )}
-                              {(writer.status === "active" ||
-                                writer.status === "restricted" ||
-                                (writer.status === "blocked" &&
-                                  writer.verificationStatus)) && (
+                              {writer.status === "active" && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    setVerificationDialog({
+                                      writer,
+                                      mode: "request",
+                                    })
+                                  }
+                                >
+                                  Request verification
+                                </Button>
+                              )}
+                              {(writer.verificationStatus ||
+                                writer.status === "restricted") && (
                                 <Button
                                   type="button"
                                   size="sm"
@@ -372,11 +389,14 @@ export function StaffWriters({ canManageStaff }: { canManageStaff: boolean }) {
                                       : "outline"
                                   }
                                   disabled={busy}
-                                  onClick={() => setVerificationWriter(writer)}
+                                  onClick={() =>
+                                    setVerificationDialog({
+                                      writer,
+                                      mode: "review",
+                                    })
+                                  }
                                 >
-                                  {writer.status === "active"
-                                    ? "Request verification"
-                                    : "Review verification"}
+                                  Verification Center
                                 </Button>
                               )}
                               {writer.decisionEmail?.state === "queued" && (
@@ -441,15 +461,15 @@ export function StaffWriters({ canManageStaff }: { canManageStaff: boolean }) {
           <StaffWriterAnnouncements />
         </TabsContent>
       </Tabs>
-      {verificationWriter && (
+      {verificationDialog && (
         <StaffWriterVerificationDialog
-          key={verificationWriter.id}
-          writerId={verificationWriter.id}
-          writerName={verificationWriter.name}
-          mode={verificationWriter.status === "active" ? "request" : "review"}
-          onClose={() => setVerificationWriter(null)}
+          key={verificationDialog.writer.id + ":" + verificationDialog.mode}
+          writerId={verificationDialog.writer.id}
+          writerName={verificationDialog.writer.name}
+          mode={verificationDialog.mode}
+          onClose={() => setVerificationDialog(null)}
           onChange={() => {
-            setVerificationWriter(null);
+            setVerificationDialog(null);
             refresh();
           }}
         />

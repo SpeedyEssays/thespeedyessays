@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { LocalTime } from "@/components/local-time";
+import { WriterVerificationCenter } from "@/components/writer-verification-center";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -467,6 +468,7 @@ export function WriterProfile({
           </Button>
         </form>
       </div>
+      <WriterVerificationCenter />
     </section>
   );
 }
