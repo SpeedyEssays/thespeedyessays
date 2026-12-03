@@ -158,8 +158,8 @@ export function WriterAccounts({
           onSubmit={checkDetails}
         >
           <p className="text-sm text-slate-600">
-            Use the email registered to your Payoneer or PayPal account. Support
-            will review your details.
+            Use the email registered to your payout account. Support will review
+            your details.
           </p>
           <label className="grid gap-1.5 text-sm font-semibold">
             Payout method

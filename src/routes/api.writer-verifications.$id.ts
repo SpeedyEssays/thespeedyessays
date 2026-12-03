@@ -6,7 +6,8 @@ import {
   writerVerificationEvidence,
   writerVerifications,
 } from "../../db/schema";
-import { readSessionUser } from "@/lib/session.server";
+import { readSessionUser, supabaseServerClient } from "@/lib/session.server";
+import { writerVerificationBucket } from "@/lib/writer-verification";
 
 export const Route = createFileRoute("/api/writer-verifications/$id")({
   server: {
@@ -23,6 +24,7 @@ export const Route = createFileRoute("/api/writer-verifications/$id")({
           .select({
             bytes: writerVerificationEvidence.document,
             name: writerVerificationEvidence.documentName,
+            path: writerVerificationEvidence.documentPath,
           })
           .from(writerVerificationEvidence)
           .innerJoin(
@@ -42,12 +44,23 @@ export const Route = createFileRoute("/api/writer-verifications/$id")({
               ]),
             ),
           );
-        if (!file?.bytes || !file.name) return missing();
+        if (!file?.name) return missing();
+        const body = file.path
+          ? (
+              await supabaseServerClient()
+                .storage.from(writerVerificationBucket)
+                .download(file.path, {}, { cache: "no-store" })
+                .asStream()
+            ).data
+          : file.bytes
+            ? Uint8Array.from(file.bytes)
+            : null;
+        if (!body) return missing();
         const filename = encodeURIComponent(file.name).replace(
           /['()*]/g,
           (char) => "%" + char.charCodeAt(0).toString(16),
         );
-        return new Response(Uint8Array.from(file.bytes), {
+        return new Response(body, {
           headers: {
             ...headers,
             "Content-Type": "application/octet-stream",

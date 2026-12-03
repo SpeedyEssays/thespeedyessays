@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   CheckCircle2,
   Clock,
@@ -17,6 +17,7 @@ import { WriterSupportWidget } from "@/components/writer-support";
 import { handlePortalSessionError } from "@/lib/portal-toasts";
 import { useInboxData } from "@/lib/use-inbox-data";
 import { useOrderClock } from "@/lib/use-portal-clock";
+import { uploadWriterFile } from "@/lib/writer-file-upload";
 import { formatWriterDeadlineDistance } from "@/lib/writers";
 import {
   getWriterVerification,
@@ -24,8 +25,11 @@ import {
 } from "@/lib/writer-verification.functions";
 import {
   maxWriterVerificationFileBytes,
+  maxWriterVerificationFileMb,
+  writerVerificationBucket,
   writerVerificationEvidenceLabels,
   writerVerificationFileAccept,
+  writerVerificationFileType,
   writerVerificationReasonLabels,
 } from "@/lib/writer-verification";
 import { WriterBrand, WriterCopyright } from "./brand";
@@ -48,7 +52,11 @@ export function WriterVerification({ initial }: { initial: Verification }) {
   const deadlineReached =
     awaitingSubmission && remaining !== null && remaining <= 0;
   const needsDocument = request?.evidenceKind !== "written";
-  const [busy, setBusy] = useState(false);
+  const [stage, setStage] = useState<"uploading" | "submitting" | null>(null);
+  const busy = stage !== null;
+  const selectedUpload = useRef<{ file: File; requestId: string; id: string }>(
+    null,
+  );
   const [received, setReceived] = useState(false);
   const [problem, setProblem] = useState("");
   const [supportOpen, setSupportOpen] = useState(false);
@@ -70,17 +78,52 @@ export function WriterVerification({ initial }: { initial: Verification }) {
     event.preventDefault();
     if (!request || busy || deadlineReached) return;
     const fields = new FormData(event.currentTarget);
-    const file = fields.get("document");
-    if (file instanceof File && file.size > maxWriterVerificationFileBytes) {
-      setProblem("Choose a file up to 5 MB.");
+    const input = event.currentTarget.elements.namedItem("document");
+    const file = input instanceof HTMLInputElement ? input.files?.[0] : null;
+    if (file && file.size > maxWriterVerificationFileBytes) {
+      setProblem(`Choose a file up to ${maxWriterVerificationFileMb} MB.`);
       return;
     }
-    if (file instanceof File && !file.size) fields.delete("document");
-    fields.set("id", request.id);
-    setBusy(true);
+    setStage(file ? "uploading" : "submitting");
     setProblem("");
     try {
-      await submitWriterVerification({ data: fields });
+      let document: { uploadId: string; name: string } | undefined;
+      if (file) {
+        const name = file.name.trim();
+        const header = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+        const contentType = writerVerificationFileType(name, header);
+        if (!contentType)
+          throw new Error("Choose a valid PDF, JPEG or PNG file.");
+        if (
+          selectedUpload.current?.file !== file ||
+          selectedUpload.current.requestId !== request.id
+        ) {
+          selectedUpload.current = {
+            file,
+            requestId: request.id,
+            id: crypto.randomUUID(),
+          };
+        }
+        const uploadId = selectedUpload.current.id;
+        await uploadWriterFile(
+          {
+            bucket: writerVerificationBucket,
+            path: `${request.id}/${uploadId}`,
+            cacheControl: "0",
+          },
+          file.slice(0, file.size, contentType),
+          contentType,
+        );
+        document = { uploadId, name };
+      }
+      setStage("submitting");
+      await submitWriterVerification({
+        data: {
+          id: request.id,
+          note: String(fields.get("note") ?? ""),
+          document,
+        },
+      });
       setReceived(true);
       refresh();
     } catch (error) {
@@ -88,11 +131,11 @@ export function WriterVerification({ initial }: { initial: Verification }) {
         setProblem(
           error instanceof Error && !error.message.startsWith("Failed query:")
             ? error.message
-            : "We couldn’t confirm your submission. Refresh the page and try again.",
+            : "Support hasn’t received your submission yet. Please try again.",
         );
       refresh();
     } finally {
-      setBusy(false);
+      setStage(null);
     }
   }
 
@@ -192,8 +235,8 @@ export function WriterVerification({ initial }: { initial: Verification }) {
                           disabled={deadlineReached || busy}
                         />
                         <span className="text-xs font-normal text-slate-600">
-                          PDF, JPEG or PNG up to 5 MB. Stored privately for
-                          Support.
+                          PDF, JPEG or PNG up to {maxWriterVerificationFileMb}{" "}
+                          MB. Stored privately for Support.
                         </span>
                       </label>
                     )}
@@ -220,7 +263,11 @@ export function WriterVerification({ initial }: { initial: Verification }) {
                       className="bg-indigo-700 text-white hover:bg-indigo-800"
                     >
                       <FileUp aria-hidden="true" />
-                      {busy ? "Submitting…" : "Submit for verification"}
+                      {stage === "uploading"
+                        ? "Uploading…"
+                        : stage === "submitting"
+                          ? "Submitting…"
+                          : "Submit for verification"}
                     </Button>
                   </form>
                 )}

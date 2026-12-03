@@ -2,14 +2,18 @@ import { createBrowserClient } from "@supabase/ssr";
 import { supabaseConfig } from "./supabase-config";
 
 export async function uploadWriterFile(
-  target: { bucket: string; path: string },
-  file: File,
+  target: { bucket: string; path: string; cacheControl?: string },
+  file: Blob,
   contentType = "application/octet-stream",
 ) {
   const { url, key } = supabaseConfig();
   const { error } = await createBrowserClient(url, key)
     .storage.from(target.bucket)
-    .upload(target.path, file, { contentType, upsert: false });
+    .upload(target.path, file, {
+      contentType,
+      upsert: false,
+      cacheControl: target.cacheControl ?? "3600",
+    });
   if (
     !error ||
     error.statusCode === "409" ||

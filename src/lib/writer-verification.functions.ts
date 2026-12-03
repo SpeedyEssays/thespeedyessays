@@ -8,10 +8,12 @@ import {
   writerVerifications,
 } from "../../db/schema";
 import { requireAdmin, requireWriterAccount } from "./identity.functions";
+import { supabaseServerClient } from "./session.server";
 import { saveWriterVerification } from "./writer-verification.server";
 import {
-  maxWriterVerificationFileBytes,
+  writerVerificationBucket,
   writerVerificationEvidenceKinds,
+  writerVerificationFileType,
   writerVerificationHours,
   writerVerificationReasons,
 } from "./writer-verification";
@@ -120,55 +122,94 @@ const submissionInput = z.object({
   id: z.uuid(),
   note: z.string().trim().max(2000),
   document: z
-    .file()
-    .max(maxWriterVerificationFileBytes, "Choose a file up to 5 MB.")
+    .object({ uploadId: z.uuid(), name: z.string().trim().min(1).max(255) })
     .optional(),
 });
 
-async function readVerificationDocument(file: File) {
-  const bytes = Buffer.from(await file.arrayBuffer());
-  const extension = file.name.toLowerCase().split(".").at(-1);
-  const pdf =
-    extension === "pdf" && bytes.subarray(0, 5).toString("ascii") === "%PDF-";
-  const jpeg =
-    (extension === "jpg" || extension === "jpeg") &&
-    bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
-  const png =
-    extension === "png" &&
-    bytes
-      .subarray(0, 8)
-      .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-  if (bytes.length < 5 || (!pdf && !jpeg && !png))
-    throw new Error("Choose a valid PDF, JPEG or PNG file.");
-  const name = Array.from(file.name, (char) =>
-    char < " " || char.charCodeAt(0) === 127 || char === "/" || char === "\\"
-      ? "_"
-      : char,
-  )
-    .slice(0, 200)
-    .join("")
-    .trim();
+async function readVerificationDocument(
+  id: string,
+  document: NonNullable<z.infer<typeof submissionInput>["document"]>,
+) {
+  const path = `${id}/${document.uploadId}`;
+  const { data } = await supabaseServerClient()
+    .storage.from(writerVerificationBucket)
+    .download(path, {}, { cache: "no-store" })
+    .asStream();
+  if (!data)
+    throw new Error(
+      "The uploaded document couldn’t be read. Please try again.",
+    );
+
+  const header = new Uint8Array(8);
+  const reader = data.getReader();
+  let length = 0;
+  try {
+    while (length < header.length) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const bytes = value.subarray(0, header.length - length);
+      header.set(bytes, length);
+      length += bytes.length;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  const contentType = writerVerificationFileType(
+    document.name,
+    header.subarray(0, length),
+  );
+  if (!contentType) throw new Error("Choose a valid PDF, JPEG or PNG file.");
   return {
-    name: name || "verification." + extension,
-    base64: bytes.toString("base64"),
+    name: Array.from(document.name, (char) =>
+      char < " " || char.charCodeAt(0) === 127 || char === "/" || char === "\\"
+        ? "_"
+        : char,
+    ).join(""),
+    path,
+    contentType,
   };
 }
 
 export const submitWriterVerification = createServerFn({ method: "POST" })
   .middleware([requireWriterAccount])
-  .validator((form: FormData) =>
-    submissionInput.parse(Object.fromEntries(form)),
-  )
+  .validator(submissionInput)
   .handler(async ({ data, context }) => {
     if (context.user.writerStatus !== "restricted")
       throw new Error("This verification request is unavailable.");
+    const lookup = () =>
+      getDb()
+        .select({
+          status: writerVerifications.status,
+          evidenceKind: writerVerifications.evidenceKind,
+        })
+        .from(writerVerifications)
+        .where(
+          and(
+            eq(writerVerifications.id, data.id),
+            eq(writerVerifications.writerId, context.user.id),
+          ),
+        );
+    const [request] = await lookup();
+    if (request?.status === "submitted") return { submitted: true };
+    if (request?.status !== "requested")
+      throw new Error("This verification request is unavailable.");
+
+    // A retry may coincide with another tab completing the submission.
+    const document =
+      request.evidenceKind !== "written" && data.document
+        ? await readVerificationDocument(data.id, data.document).catch(
+            async (error: unknown) => {
+              const [latest] = await lookup();
+              if (latest?.status === "submitted") return null;
+              throw error;
+            },
+          )
+        : null;
     return saveWriterVerification({
       id: data.id,
       writerId: context.user.id,
       note: data.note,
-      document: data.document
-        ? await readVerificationDocument(data.document)
-        : null,
+      document,
     });
   });
 

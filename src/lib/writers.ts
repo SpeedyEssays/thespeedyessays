@@ -22,11 +22,12 @@ export const writerRejectionLabels: Record<WriterRejectionReason, string> = {
   other: "Other reason",
 };
 
-export const writerPayoutMethods = ["payoneer", "paypal"] as const;
+export const writerPayoutMethods = ["payoneer", "paypal", "skrill"] as const;
 export type WriterPayoutMethod = (typeof writerPayoutMethods)[number];
 export const writerPayoutLabels: Record<WriterPayoutMethod, string> = {
   payoneer: "Payoneer",
   paypal: "PayPal",
+  skrill: "Skrill",
 };
 
 export const writerTicketCategories = [

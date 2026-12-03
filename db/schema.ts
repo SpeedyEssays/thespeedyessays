@@ -454,10 +454,14 @@ export const writerVerificationEvidence = pgTable.withRLS('writer_verification_e
   note: text().notNull(),
   documentName: text('document_name'),
   document: bytea(),
+  documentPath: text('document_path'),
 }, (t) => [
   check('writer_verification_document_valid', sql`
-    (${t.document} is null and ${t.documentName} is null)
-    or (${t.document} is not null and ${t.documentName} is not null and octet_length(${t.document}) between 5 and 5242880)
+    (${t.document} is null and ${t.documentPath} is null and ${t.documentName} is null)
+    or (${t.documentName} is not null and (
+      (${t.documentPath} is null and ${t.document} is not null and octet_length(${t.document}) between 5 and 5242880)
+      or (${t.document} is null and ${t.documentPath} is not null and ${t.documentPath} like ${t.verificationId}::text || '/%')
+    ))
   `),
 ])
 
@@ -610,7 +614,9 @@ export const writerPayoutAccounts = pgTable.withRLS('writer_payout_accounts', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
   reviewedBy: text('reviewed_by'),
-})
+}, (t) => [
+  check('writer_payout_accounts_method_check', sql`${t.method} in ('payoneer', 'paypal', 'skrill')`),
+])
 
 export const writerAnnouncements = pgTable.withRLS('writer_announcements', {
   id: uuid().defaultRandom().primaryKey(),
@@ -660,7 +666,9 @@ export const writerPayoutRequests = pgTable.withRLS('writer_payout_requests', {
   reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
   reviewedBy: text('reviewed_by'),
   resolution: text(),
-})
+}, (t) => [
+  check('writer_payout_requests_method_check', sql`${t.method} in ('payoneer', 'paypal', 'skrill')`),
+])
 
 export const writerFinanceEntries = pgTable.withRLS('writer_finance_entries', {
   id: uuid().defaultRandom().primaryKey(),

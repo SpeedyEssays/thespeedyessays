@@ -1,6 +1,15 @@
 # SpeedyEssays
 
-SpeedyEssays is a TanStack Start app hosted on Netlify. It uses Netlify Identity for accounts, Netlify Database for orders and conversations, Netlify Blobs for private files, and Paystack hosted checkout for USD card payments.
+SpeedyEssays and WritersWave are TanStack Start apps. The production branch is `cloudflare-supabase`. Both Cloudflare Workers share the Supabase project for accounts, application data, and private files.
+
+| Production portal                                              | Source                                      | Cloudflare build and deploy commands                           |
+| -------------------------------------------------------------- | ------------------------------------------- | -------------------------------------------------------------- |
+| [SpeedyEssays and Staff](https://app.speedyessays.workers.dev) | `src/`                                      | `pnpm run build:cloudflare` and `pnpm run deploy:cloudflare`   |
+| [WritersWave](https://app.writerswave.workers.dev)             | `writerswave/` and shared modules in `src/` | `pnpm run build:writerswave` and `pnpm run deploy:writerswave` |
+
+Apply database migrations from `netlify/database/migrations/` to Supabase in timestamp order before deploying code that requires them. Verification documents are stored in the private `writerswave-verification` bucket created by the verification storage migration. Payout methods are managed in WritersWave under **Financial overview → Accounts** and reviewed in the Staff Portal.
+
+See [Cloudflare Workers and Supabase](db/hosting/README.md) for hosting configuration. Keep runtime secrets in the provider settings and production records in Supabase.
 
 | Route        | Use                                                                               |
 | ------------ | --------------------------------------------------------------------------------- |
@@ -40,5 +49,3 @@ npm test
 ```
 
 Use the Netlify preview for hosted Identity, Blobs, and payment sandbox checks. See [PLAN.md](PLAN.md) for the wider marketplace roadmap.
-
-For the alternate hosting configuration, see [Cloudflare Workers and Supabase](db/hosting/README.md).
