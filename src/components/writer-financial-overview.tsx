@@ -223,7 +223,7 @@ function WriterCurrent({
                 ? "Today’s requests have an estimated arrival date of " +
                   formatWriterPaymentDate(schedule.expectedOn) +
                   "."
-                : formatWriterPaymentDate(schedule.nextOn) + " · New York time"}
+                : formatWriterPaymentDate(schedule.nextOn)}
             </p>
           </div>
           {schedule.open && (
@@ -541,7 +541,7 @@ function WriterPaymentFaq({ onSupport }: { onSupport: () => void }) {
   const questions = [
     [
       "When can I request payment?",
-      "Requests open on the 4th and 18th of every month in New York time. Go to Current and select Request payment when the window opens.",
+      "Requests open on the 4th and 18th of every month. Go to Current and select Request payment when the window opens.",
     ],
     [
       "What is the minimum payment?",

@@ -6,6 +6,7 @@ import {
   isNull,
   ne,
   notExists,
+  or,
   sql,
 } from "drizzle-orm";
 import { getDb } from "../../db";
@@ -33,7 +34,7 @@ import {
 
 export type WriterDb = Pick<
   ReturnType<typeof getDb>,
-  "select" | "insert" | "update" | "execute"
+  "select" | "selectDistinctOn" | "insert" | "update" | "execute"
 >;
 export type WriterOrder = typeof orders.$inferSelect;
 export type Assignment = typeof writerAssignments.$inferSelect;
@@ -338,14 +339,24 @@ export async function writerMessageNotifications(
   db: WriterDb,
   writerId: string,
 ) {
-  const unread = sql<number>`(count(*) filter (
-    where ${writerMessages.sender} <> 'writer' and ${writerMessages.readAt} is null
-  ))::integer`;
+  const thread = [
+    writerMessages.assignmentId,
+    writerMessages.channel,
+    writerMessages.assignmentNotice,
+  ] as const;
   const rows = await db
-    .select({
+    .selectDistinctOn([...thread], {
+      id: writerMessages.id,
+      assignmentId: writerMessages.assignmentId,
       orderId: writerAssignments.orderId,
       channel: writerMessages.channel,
-      unread,
+      assignmentNotice: writerMessages.assignmentNotice,
+      supportName: writerMessages.supportName,
+      body: writerMessages.body,
+      at: writerMessages.createdAt,
+      unread: sql<number>`(count(*) filter (where ${writerMessages.readAt} is null)
+        over (partition by ${writerMessages.assignmentId}, ${writerMessages.channel},
+          ${writerMessages.assignmentNotice}))::integer`,
     })
     .from(writerMessages)
     .innerJoin(
@@ -359,23 +370,33 @@ export async function writerMessageNotifications(
         isNull(writerAssignments.releasedAt),
         isNull(writerMessages.removedAt),
         ne(orders.status, "cancelled"),
+        ne(writerMessages.sender, "writer"),
+        or(
+          and(
+            eq(writerMessages.assignmentNotice, true),
+            eq(writerAssignments.decision, "offered"),
+          ),
+          and(
+            eq(writerMessages.assignmentNotice, false),
+            isNull(writerMessages.readAt),
+          ),
+        ),
       ),
     )
-    .groupBy(
-      writerAssignments.orderId,
-      writerMessages.assignmentId,
-      writerMessages.channel,
-    )
-    .having(sql`${unread} > 0`)
-    .orderBy(
-      desc(
-        sql`max(${writerMessages.id}) filter (where ${writerMessages.sender} <> 'writer' and ${writerMessages.readAt} is null)`,
-      ),
-    );
-  return rows.map(({ orderId, ...row }) => ({
-    code: orderCode(orderId),
-    ...row,
-  }));
+    .orderBy(...thread, desc(writerMessages.id));
+  return rows
+    .sort((a, b) => b.at.getTime() - a.at.getTime() || b.id - a.id)
+    .map(({ orderId, at, supportName, ...row }) => ({
+      code: orderCode(orderId),
+      at: at.toISOString(),
+      from:
+        row.channel === "client"
+          ? "Customer"
+          : supportName
+            ? supportName + " Support"
+            : "Support",
+      ...row,
+    }));
 }
 
 export async function notifyWriterOfDelivery(

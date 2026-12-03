@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getDb } from "../../db";
 import { writerFiles } from "../../db/schema";
 import { streamOrderFile } from "@/lib/files.server";
-import { readSessionUser } from "@/lib/session.server";
+import { readSessionUser, supabaseServerClient } from "@/lib/session.server";
 import { requireWriterAssignment } from "@/lib/writers.server";
 
 function missingFile() {
@@ -32,7 +32,10 @@ export async function serveWriterFile(id: string) {
     }
   }
 
-  const stream = await streamOrderFile(file.blobKey);
+  const stream = await streamOrderFile(
+    file.blobKey,
+    user.isWriter ? supabaseServerClient().storage : undefined,
+  );
   if (!stream) return missingFile();
   const name = encodeURIComponent(file.name).replace(
     /['()*]/g,

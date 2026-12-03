@@ -210,7 +210,7 @@ export const requestWriterPayment = createServerFn({ method: "POST" })
       const schedule = writerPayoutSchedule(now);
       if (!schedule.open)
         throw new Error(
-          "Payment requests open on the 4th and 18th in New York time.",
+          "Payment requests open on the 4th and 18th of each month.",
         );
       const [account] = await tx
         .select({

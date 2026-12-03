@@ -78,7 +78,7 @@ export async function readSessionUser(): Promise<SessionUser | null> {
   return (await readPortalSession()).user
 }
 
-function supabaseServerAuth() {
+export function supabaseServerClient() {
   const { url, key } = supabaseConfig()
   return createServerClient(url, key, {
     cookies: {
@@ -89,7 +89,11 @@ function supabaseServerAuth() {
           setCookie(name, value, { ...options, secure: true }),
         ),
     },
-  }).auth
+  })
+}
+
+function supabaseServerAuth() {
+  return supabaseServerClient().auth
 }
 
 function supabaseSessionCookies() {

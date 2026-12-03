@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { getStore } from '@netlify/blobs'
-import { createClient } from '@supabase/supabase-js'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { supabaseConfig, useSupabase } from './supabase-config'
 
 function netlifyStore() {
@@ -31,14 +31,18 @@ export function customerOrderFileKey(orderId: number, uploadId: string) {
   return `${customerPrefix}${orderId}/${uploadId}`
 }
 
-export function writerOrderFileKey(assignmentId: string, fileId: string) {
-  return `${customerPrefix}writerswave/${assignmentId}/${fileId}`
+export function writerSubmissionTarget(assignmentId: string, fileId: string) {
+  return { bucket: customerBucket, path: `writerswave/${assignmentId}/${fileId}` }
 }
 
-function privateObject(key: string) {
+export function writerOrderFileKey(assignmentId: string, fileId: string) {
+  return customerPrefix + writerSubmissionTarget(assignmentId, fileId).path
+}
+
+function privateObject(key: string, storage: SupabaseClient['storage'] = storageClient()) {
   const customerFile = key.startsWith(customerPrefix)
   return {
-    bucket: storageClient().from(customerFile ? customerBucket : 'order-files'),
+    bucket: storage.from(customerFile ? customerBucket : 'order-files'),
     path: customerFile ? key.slice(customerPrefix.length) : key,
   }
 }
@@ -74,8 +78,8 @@ export async function customerFileUploadToken(key: string) {
   return { bucket: customerBucket, path, token: data.token }
 }
 
-export async function storedOrderFileSize(key: string) {
-  const { bucket, path } = privateObject(key)
+export async function storedOrderFileSize(key: string, storage?: SupabaseClient['storage']) {
+  const { bucket, path } = privateObject(key, storage)
   const { data } = await bucket.info(path)
   return data?.size ?? data?.metadata?.size ?? null
 }
@@ -106,9 +110,9 @@ export async function readOrderFile(key: string) {
   return (await getPrivateBlob(key))?.arrayBuffer() ?? null
 }
 
-export async function streamOrderFile(key: string) {
+export async function streamOrderFile(key: string, storage?: SupabaseClient['storage']) {
   if (!useSupabase) return netlifyStore().get(key, { type: 'stream' })
-  const { bucket, path } = privateObject(key)
+  const { bucket, path } = privateObject(key, storage)
   const { data, error } = await bucket.download(path).asStream()
   if (error && !['404', 'NoSuchKey', 'not_found'].includes(error.statusCode ?? ''))
     throw new Error('The file could not be read.')

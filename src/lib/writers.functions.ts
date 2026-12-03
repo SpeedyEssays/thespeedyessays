@@ -26,12 +26,13 @@ import {
 import { messageBody } from "./chat-message";
 import { readCustomerPresence } from "./customer-presence.server";
 import {
-  customerFileUploadToken,
   storedOrderFileSize,
   writerOrderFileKey,
+  writerSubmissionTarget,
 } from "./files.server";
 import { requireAdmin, requireUser, requireWriter } from "./identity.functions";
 import { orderCode, orderFileAccept } from "./orders";
+import { supabaseServerClient } from "./session.server";
 import { supportNameInput, supportNameRequired } from "./support-name";
 import { writerBalance } from "./writer-finance.server";
 import {
@@ -219,7 +220,9 @@ export const getWriterWorkspace = createServerFn({ method: "GET" })
         balanceCents,
         deliveredCents: totals?.delivered ?? 0,
         messages,
-        messageCount: new Set(messages.map((item) => item.code)).size,
+        messageCount: new Set(
+          messages.filter((item) => item.unread > 0).map((item) => item.code),
+        ).size,
         feedback: feedback.map(({ orderId, at, ...item }) => ({
           ...item,
           code: orderCode(orderId),
@@ -468,8 +471,14 @@ export const startWriterFileUpload = createServerFn({ method: "POST" })
     if (!writableWriterOrder(order.status))
       throw new Error("This assignment is closed to submissions.");
     const key = writerOrderFileKey(data.assignmentId, data.fileId);
-    if (typeof (await storedOrderFileSize(key)) === "number") return null;
-    return customerFileUploadToken(key);
+    if (
+      typeof (await storedOrderFileSize(
+        key,
+        supabaseServerClient().storage,
+      )) === "number"
+    )
+      return null;
+    return writerSubmissionTarget(data.assignmentId, data.fileId);
   });
 
 export const finishWriterFileUpload = createServerFn({ method: "POST" })
@@ -489,7 +498,10 @@ export const finishWriterFileUpload = createServerFn({ method: "POST" })
     const db = getDb();
     await requireWriterAssignment(db, context.user.id, data.assignmentId);
     const key = writerOrderFileKey(data.assignmentId, data.fileId);
-    if ((await storedOrderFileSize(key)) !== data.size)
+    if (
+      (await storedOrderFileSize(key, supabaseServerClient().storage)) !==
+      data.size
+    )
       throw new Error(
         "The upload has not finished. Select the file and try again.",
       );
@@ -717,6 +729,7 @@ export const markWriterThreadRead = createServerFn({ method: "POST" })
   .validator(
     threadInput.extend({
       through: z.number().int().positive().max(2147483647),
+      only: z.boolean().optional(),
     }),
   )
   .handler(async ({ data, context }) => {
@@ -736,7 +749,9 @@ export const markWriterThreadRead = createServerFn({ method: "POST" })
           eq(writerMessages.assignmentId, data.assignmentId),
           eq(writerMessages.channel, data.channel),
           ne(writerMessages.sender, actor.sender),
-          lte(writerMessages.id, data.through),
+          data.only
+            ? eq(writerMessages.id, data.through)
+            : lte(writerMessages.id, data.through),
           isNull(writerMessages.readAt),
           isNull(writerMessages.removedAt),
         ),

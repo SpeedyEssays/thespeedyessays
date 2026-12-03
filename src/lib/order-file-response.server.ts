@@ -3,7 +3,7 @@ import { getDb } from "../../db";
 import { orderFiles, orders } from "../../db/schema";
 import { streamOrderFile } from "@/lib/files.server";
 import { customerFileAccess } from "@/lib/orders";
-import { readSessionUser } from "@/lib/session.server";
+import { readSessionUser, supabaseServerClient } from "@/lib/session.server";
 import { writerMayReadMaterial } from "@/lib/writers.server";
 
 function fileNotFound() {
@@ -43,7 +43,10 @@ export async function serveOrderFile(request: Request, fileId: string) {
   const preview = inline || access === "preview";
   const key = preview ? file.previewBlobKey : file.blobKey;
   if (!key) return fileNotFound();
-  const stream = await streamOrderFile(key);
+  const stream = await streamOrderFile(
+    key,
+    user.isWriter ? supabaseServerClient().storage : undefined,
+  );
   if (!stream) return fileNotFound();
 
   const name = preview

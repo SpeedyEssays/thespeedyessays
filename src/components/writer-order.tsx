@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { uploadPrivateOrderFile } from "@/lib/customer-file-upload";
+import { uploadWriterFile } from "@/lib/writer-file-upload";
 import { formatDeadlineDistance } from "@/lib/order-deadline";
 import { orderLanguages, orderSoftware } from "@/lib/order-requirements";
 import { formatBytes, orderFileAccept } from "@/lib/orders";
@@ -176,9 +176,7 @@ export function WriterOrder({
         </div>
         <dl className="grid grid-cols-2 gap-3 text-sm">
           <div className="rounded-xl bg-emerald-50 px-4 py-2.5">
-            <dt className="text-sm font-semibold text-emerald-900">
-              {data.estimatedPrice ? "Estimated price" : "Price"}
-            </dt>
+            <dt className="text-sm font-semibold text-emerald-900">Price</dt>
             <dd className="mt-1 text-lg font-bold tabular-nums text-emerald-950">
               {formatUSD(data.feeCents / 100)}
             </dd>
@@ -186,7 +184,7 @@ export function WriterOrder({
           <div className="rounded-xl bg-indigo-50 px-4 py-2.5">
             <dt className="flex items-center gap-1.5 text-sm font-semibold text-indigo-900">
               <Clock className="size-3.5" aria-hidden="true" />
-              {assignmentId ? "Deadline" : "Estimated time"}
+              Deadline
             </dt>
             <dd className="mt-1 font-semibold text-indigo-950">
               {data.writerDeadline && remaining !== null && isOpen ? (
@@ -490,7 +488,7 @@ function WriterUpload({
     try {
       const request = { assignmentId, fileId: attempt.id };
       const target = await startWriterFileUpload({ data: request });
-      if (target) await uploadPrivateOrderFile(target, file);
+      if (target) await uploadWriterFile(target, file);
       await finishWriterFileUpload({
         data: { ...request, name: file.name, size: file.size, kind },
       });

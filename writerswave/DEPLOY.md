@@ -22,10 +22,11 @@ one account. If the deploy log asks for an account ID, add `WRITERSWAVE_ACCOUNT_
 
 3. In the new Writer Worker, open **Settings → Runtime variables and secrets**. Add these as Production secrets and deploy the changes.
 
-| Secret                        | Value                                              |
-| ----------------------------- | -------------------------------------------------- |
-| `DATABASE_URL`                | Existing Supabase session pooler connection string |
-| `SUPABASE_STORAGE_SECRET_KEY` | Existing Supabase private file storage key         |
+| Secret         | Value                                              |
+| -------------- | -------------------------------------------------- |
+| `DATABASE_URL` | Existing Supabase session pooler connection string |
+
+The Supabase migrations must be applied so signed-in writers can upload and download private files for their assignments.
 
 4. In [Supabase Authentication → URL Configuration](https://supabase.com/dashboard/project/qrjcktahxyzogbtvmbst/auth/url-configuration), add both `https://app.writerswave.workers.dev/account` and `https://app.writerswave.workers.dev/account?recovery=true` to **Redirect URLs**, using the hostname you obtained in step 1. Keep the production Site URL as the customer site. Check that the Writer Worker opens a WritersWave sign-in screen.
 

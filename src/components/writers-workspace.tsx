@@ -52,7 +52,10 @@ import {
 import { useInboxData } from "@/lib/use-inbox-data";
 import { useOrderClock } from "@/lib/use-portal-clock";
 import { cn } from "@/lib/utils";
-import { getWriterWorkspace } from "@/lib/writers.functions";
+import {
+  getWriterWorkspace,
+  markWriterThreadRead,
+} from "@/lib/writers.functions";
 import { readWriterAnnouncements } from "@/lib/writer-services.functions";
 import {
   formatWriterDeadlineDistance,
@@ -559,99 +562,179 @@ function WriterMessages({
   onAnswered: () => void;
 }) {
   const now = useOrderClock();
+  const offerById = new Map(offers.map((offer) => [offer.assignmentId, offer]));
+  const noticeIds = new Set(
+    messages
+      .filter((message) => message.assignmentNotice)
+      .map((message) => message.assignmentId),
+  );
+  const unreadOffers = offers.filter(
+    (offer) => offer.assignmentId && !noticeIds.has(offer.assignmentId),
+  );
+  const rows = messages.filter(
+    (message) =>
+      !message.assignmentNotice || offerById.has(message.assignmentId),
+  );
+
   return (
     <section className="space-y-4">
-      <h1 className="font-sans text-2xl font-bold">Messages</h1>
-      <section
-        aria-label="Assignment offers"
-        className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-      >
-        <h2 className="font-sans text-lg font-bold">
-          Assignment offers <Badge variant="secondary">{offers.length}</Badge>
-        </h2>
-        {offers.length === 0 && (
-          <p className="text-sm text-slate-600">
-            You have no orders waiting for confirmation.
-          </p>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h1 className="font-sans text-2xl font-bold">Messages</h1>
+        {offers.length > 0 && (
+          <span className="rounded-full bg-indigo-100 px-3 py-1 text-xs font-semibold text-indigo-900">
+            {offers.length} awaiting confirmation
+          </span>
         )}
-        {offers.map(
-          (row) =>
-            row.assignmentId && (
-              <article
-                key={row.assignmentId}
-                className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3.5"
-              >
-                <div className="min-w-0">
-                  <Link
-                    to="/writers"
-                    search={{ view: "messages", order: row.code }}
-                    className="wrap-anywhere font-semibold text-indigo-900 hover:underline"
-                  >
-                    {row.code} · {row.topic || assignmentTypeLabel(row.type)}
-                  </Link>
-                  <p className="mt-1 text-sm text-slate-700">
-                    {formatUSD(row.feeCents / 100)}
-                    {row.estimatedPrice ? " estimated" : ""}
-                    {row.writerDeadline && (
+      </div>
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <Table className="min-w-[650px]">
+          <TableHeader className="bg-slate-50">
+            <TableRow>
+              <TableHead>Order</TableHead>
+              <TableHead>From</TableHead>
+              <TableHead>Message</TableHead>
+              <TableHead>Date</TableHead>
+              <TableHead>Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {!rows.length && !unreadOffers.length && (
+              <TableRow>
+                <TableCell
+                  colSpan={5}
+                  className="py-10 text-center text-slate-600"
+                >
+                  You’re caught up.
+                </TableCell>
+              </TableRow>
+            )}
+            {rows.map((message) => {
+              const offer = message.assignmentNotice
+                ? offerById.get(message.assignmentId)
+                : undefined;
+              return (
+                <TableRow
+                  key={message.id}
+                  className={offer ? "bg-indigo-50/60" : undefined}
+                >
+                  <TableCell className="align-top">
+                    <Link
+                      to="/writers"
+                      search={{
+                        view: "messages",
+                        order: message.code,
+                        chat: message.channel,
+                      }}
+                      className="inline-flex items-center gap-1 font-semibold text-indigo-800 hover:underline"
+                      aria-label={`Open messages for ${message.code}`}
+                    >
+                      {message.code}{" "}
+                      <ArrowUpRight className="size-3.5" aria-hidden="true" />
+                    </Link>
+                  </TableCell>
+                  <TableCell className="align-top text-slate-700">
+                    {message.from}
+                  </TableCell>
+                  <TableCell className="min-w-56 whitespace-normal">
+                    {offer ? (
+                      <details
+                        onToggle={(event) => {
+                          if (!event.currentTarget.open || !message.unread)
+                            return;
+                          void markWriterThreadRead({
+                            data: {
+                              assignmentId: message.assignmentId,
+                              channel: message.channel,
+                              through: message.id,
+                              only: true,
+                            },
+                          })
+                            .then(onAnswered)
+                            .catch(() => {});
+                        }}
+                      >
+                        <summary className="cursor-pointer font-semibold text-indigo-900">
+                          Order assigned
+                        </summary>
+                        <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
+                          {message.body}
+                        </p>
+                      </details>
+                    ) : (
                       <>
-                        {" "}
-                        · <WriterDue at={row.writerDeadline} now={now} />
+                        <p className="line-clamp-2 wrap-anywhere text-sm text-slate-700">
+                          {message.body}
+                        </p>
+                        <span className="text-xs font-medium text-indigo-800">
+                          {message.unread} unread
+                        </span>
                       </>
                     )}
-                  </p>
-                </div>
-                <WriterOfferActions
-                  assignmentId={row.assignmentId}
-                  onAnswered={onAnswered}
-                />
-              </article>
-            ),
-        )}
-      </section>
-      <section
-        aria-labelledby="order-message-notifications"
-        className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-      >
-        <h2
-          id="order-message-notifications"
-          className="font-sans text-lg font-bold"
-        >
-          Order message notifications
-        </h2>
-        {!messages.length && (
-          <p className="text-sm text-slate-600">You’re caught up.</p>
-        )}
-        <ul className="divide-y divide-slate-200">
-          {messages.map(({ code, channel, unread }) => {
-            const sender = channel === "team" ? "Support" : "Customer";
-            return (
-              <li
-                key={code + ":" + channel}
-                className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
-              >
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <MessageSquare
-                    className="size-4 text-indigo-700"
-                    aria-hidden="true"
-                  />
-                  <strong>{code}</strong>
-                  <span className="text-slate-600">{sender}</span>
-                  <Badge>{unread} unread</Badge>
-                </div>
-                <Button asChild size="sm" variant="outline">
+                    {offer && (
+                      <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-slate-700">
+                        <span>Price {formatUSD(offer.feeCents / 100)}</span>
+                        {offer.writerDeadline && (
+                          <WriterDue at={offer.writerDeadline} now={now} />
+                        )}
+                      </p>
+                    )}
+                  </TableCell>
+                  <TableCell className="align-top text-xs text-slate-600">
+                    <LocalTime at={message.at} />
+                  </TableCell>
+                  <TableCell className="align-top">
+                    {offer ? (
+                      <WriterOfferActions
+                        assignmentId={message.assignmentId}
+                        onAnswered={onAnswered}
+                      />
+                    ) : (
+                      <Button asChild size="sm" variant="outline">
+                        <Link
+                          to="/writers"
+                          search={{
+                            view: "messages",
+                            order: message.code,
+                            chat: message.channel,
+                          }}
+                        >
+                          Reply
+                        </Link>
+                      </Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+            {unreadOffers.map((offer) => (
+              <TableRow key={offer.assignmentId} className="bg-indigo-50/60">
+                <TableCell>
                   <Link
                     to="/writers"
-                    search={{ view: "messages", order: code, chat: channel }}
-                    aria-label={`Open ${sender} messages on ${code}`}
+                    search={{ view: "messages", order: offer.code }}
+                    className="font-semibold text-indigo-800 hover:underline"
                   >
-                    Open chat
+                    {offer.code}
                   </Link>
-                </Button>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
+                </TableCell>
+                <TableCell>Support</TableCell>
+                <TableCell>Order assigned</TableCell>
+                <TableCell>
+                  {offer.assignedAt && <LocalTime at={offer.assignedAt} />}
+                </TableCell>
+                <TableCell>
+                  {offer.assignmentId && (
+                    <WriterOfferActions
+                      assignmentId={offer.assignmentId}
+                      onAnswered={onAnswered}
+                    />
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
     </section>
   );
 }
@@ -976,11 +1059,7 @@ function OrderList({
               <TableHead>Order</TableHead>
               <TableHead>Topic</TableHead>
               <TableHead>Price</TableHead>
-              <TableHead>
-                {view === "available" || stage === "applied"
-                  ? "Estimated time"
-                  : "Deadline"}
-              </TableHead>
+              <TableHead>Deadline</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -1026,11 +1105,6 @@ function OrderList({
                 </TableCell>
                 <TableCell className="font-semibold tabular-nums">
                   {formatUSD(row.feeCents / 100)}
-                  {row.estimatedPrice && (
-                    <span className="block text-xs font-normal text-slate-600">
-                      Estimate
-                    </span>
-                  )}
                 </TableCell>
                 <TableCell className="text-sm text-slate-600">
                   {row.writerDeadline &&

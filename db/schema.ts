@@ -528,8 +528,10 @@ export const writerMessages = pgTable.withRLS('writer_messages', {
   replyRequired: boolean('reply_required').notNull().default(false),
   deliveryVersion: integer('delivery_version'),
   overdueDeadlineAt: timestamp('overdue_deadline_at', { withTimezone: true }),
+  assignmentNotice: boolean('assignment_notice').notNull().default(false),
 }, (t) => [
   uniqueIndex('writer_messages_delivery_once').on(t.assignmentId, t.deliveryVersion).where(sql`${t.deliveryVersion} is not null`),
+  uniqueIndex('writer_messages_assignment_notice_once').on(t.assignmentId).where(sql`${t.assignmentNotice}`),
   uniqueIndex('writer_messages_overdue_once').on(t.assignmentId, t.overdueDeadlineAt).where(sql`${t.overdueDeadlineAt} is not null`),
   index('writer_messages_thread_idx').on(t.assignmentId, t.channel, t.id),
   check('writer_messages_channel_valid', sql`(${t.channel} = 'team' and ${t.sender} in ('staff','writer')) or (${t.channel} = 'client' and ${t.sender} in ('client','writer'))`),
