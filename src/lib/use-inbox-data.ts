@@ -6,6 +6,8 @@ export function useInboxData<T>(load: () => Promise<T>, interval = 10_000, enabl
   const [error, setError] = useState(false)
   const [revision, refresh] = useReducer((value: number) => value + 1, 0)
 
+  const [loadedRevision, setLoadedRevision] = useState(0)
+
   useEffect(() => {
     if (!enabled) return
     let active = true
@@ -23,7 +25,10 @@ export function useInboxData<T>(load: () => Promise<T>, interval = 10_000, enabl
       } catch (error) {
         if (active && !handlePortalSessionError(error)) setError(true)
       } finally {
-        if (active) timer = setTimeout(poll, interval)
+        if (active) {
+          setLoadedRevision(revision)
+          timer = setTimeout(poll, interval)
+        }
       }
     }
 
@@ -34,5 +39,5 @@ export function useInboxData<T>(load: () => Promise<T>, interval = 10_000, enabl
     }
   }, [load, interval, revision, enabled])
 
-  return { data, error, refresh }
+  return { data, error, refresh, refreshing: enabled && loadedRevision !== revision }
 }

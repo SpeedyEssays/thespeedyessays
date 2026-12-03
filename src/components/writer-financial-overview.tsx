@@ -125,7 +125,7 @@ export function WriterFinancialOverview({
           )}
         </TabsContent>
         <TabsContent value="accounts" className="mt-3">
-          <WriterAccounts onSupport={onSupport} />
+          <WriterAccounts onSupport={onSupport} onChange={refresh} />
         </TabsContent>
         <TabsContent value="faq" className="mt-3">
           <WriterPaymentFaq onSupport={onSupport} />
@@ -553,7 +553,7 @@ function WriterPaymentFaq({ onSupport }: { onSupport: () => void }) {
     ],
     [
       "Which payment accounts can I use?",
-      "Choose Payoneer or PayPal under Accounts. Support must confirm the account before the first request. Contact Support for verification if your confirmed details need changing.",
+      "Choose Payoneer or PayPal under Accounts. Support must confirm your method before you can request a payout. To switch methods, delete your confirmed method and submit a replacement for review.",
     ],
     [
       "What happens after I submit a request?",

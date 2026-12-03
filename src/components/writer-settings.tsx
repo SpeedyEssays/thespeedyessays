@@ -5,16 +5,25 @@ import {
   parsePhoneNumberFromString,
   type CountryCode,
 } from "libphonenumber-js/min";
-import { CircleCheck, LockKeyhole, Mail, Phone } from "lucide-react";
+import { CircleCheck, Mail, Phone, Trash2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { LocalTime } from "@/components/local-time";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { auth } from "@/lib/supabase-account";
 import { normalizeWriterPhone } from "@/lib/writer-phone";
 import { useInboxData } from "@/lib/use-inbox-data";
 import {
+  deleteWriterPayout,
   getWriterPayout,
   saveWriterPhone,
   submitWriterPayout,
@@ -27,32 +36,72 @@ import {
 } from "@/lib/writers";
 
 const loadPayout = async () => ({ account: await getWriterPayout() });
+type PayoutDetails = { method: WriterPayoutMethod; email: string };
+type PayoutConfirmation =
+  | { action: "submit"; details: PayoutDetails }
+  | {
+      action: "delete";
+      details: NonNullable<Awaited<ReturnType<typeof getWriterPayout>>>;
+    };
 
-export function WriterAccounts({ onSupport }: { onSupport: () => void }) {
-  const { data: result, error, refresh } = useInboxData(loadPayout, 15_000);
+export function WriterAccounts({
+  onSupport,
+  onChange,
+}: {
+  onSupport: () => void;
+  onChange: () => void;
+}) {
+  const {
+    data: result,
+    error,
+    refresh,
+    refreshing,
+  } = useInboxData(loadPayout, 15_000);
   const data = result?.account;
+  const [confirmation, setConfirmation] = useState<PayoutConfirmation | null>(
+    null,
+  );
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
-  async function save(event: FormEvent<HTMLFormElement>) {
+  const deleting = confirmation?.action === "delete";
+
+  function checkDetails(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy || refreshing || error) return;
     const form = new FormData(event.currentTarget);
+    setProblem("");
+    setConfirmation({
+      action: "submit",
+      details: {
+        method: form.get("method") as WriterPayoutMethod,
+        email: String(form.get("email") ?? "").trim(),
+      },
+    });
+  }
+
+  async function confirm() {
+    if (!confirmation || busy) return;
     setBusy(true);
     setProblem("");
     try {
-      await submitWriterPayout({
-        data: {
-          method: form.get("method") as WriterPayoutMethod,
-          email: String(form.get("email") ?? ""),
-        },
-      });
-      toast.success("Payout details sent to Support for confirmation.");
+      if (confirmation.action === "delete") {
+        const { revision, version } = confirmation.details;
+        await deleteWriterPayout({ data: { revision, version } });
+        toast.success("Payout method deleted.");
+      } else {
+        await submitWriterPayout({ data: confirmation.details });
+        toast.success("Payout details sent to Support for confirmation.");
+      }
+      setConfirmation(null);
       refresh();
+      onChange();
     } catch (failure) {
       setProblem(
         failure instanceof Error
           ? failure.message
-          : "Couldn’t submit payout details.",
+          : "Couldn’t update your payout method.",
       );
+      refresh();
     } finally {
       setBusy(false);
     }
@@ -101,23 +150,33 @@ export function WriterAccounts({ onSupport }: { onSupport: () => void }) {
               </p>
             </div>
           </div>
-          <p className="flex items-start gap-2 text-sm text-slate-700">
-            <LockKeyhole
-              className="mt-0.5 size-4 shrink-0"
-              aria-hidden="true"
-            />
-            To change your confirmed details, contact Support and be ready to
-            complete verification.
+          <p className="text-sm text-slate-700">
+            To change your payout details, delete this method and submit a new
+            one for Support to confirm.
           </p>
-          <Button type="button" variant="outline" onClick={onSupport}>
-            Contact Support
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800"
+              disabled={busy || refreshing || error}
+              onClick={() => {
+                setProblem("");
+                setConfirmation({ action: "delete", details: data });
+              }}
+            >
+              <Trash2 aria-hidden="true" /> Delete payout method
+            </Button>
+            <Button type="button" variant="outline" onClick={onSupport}>
+              Contact Support
+            </Button>
+          </div>
         </div>
       ) : (
         <form
           className="max-w-lg space-y-4"
-          key={data?.revision ?? 0}
-          onSubmit={save}
+          key={data?.version ?? ""}
+          onSubmit={checkDetails}
         >
           <p className="text-sm text-slate-600">
             Use the email registered to your Payoneer or PayPal account. Support
@@ -151,20 +210,84 @@ export function WriterAccounts({ onSupport }: { onSupport: () => void }) {
               required
             />
           </label>
+          <Button
+            type="submit"
+            className="bg-indigo-700 text-white hover:bg-indigo-800"
+            disabled={busy || refreshing || error}
+          >
+            Submit for confirmation
+          </Button>
+        </form>
+      )}
+      <Dialog
+        open={confirmation !== null}
+        onOpenChange={(open) => {
+          if (!open && !busy) setConfirmation(null);
+        }}
+      >
+        <DialogContent showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>
+              {deleting
+                ? "Delete this payout method?"
+                : "Check your payout details"}
+            </DialogTitle>
+            <DialogDescription>
+              {deleting
+                ? "You’ll need a newly confirmed method to request another payout. Any payment requests you’ve already submitted keep their original details."
+                : "Double-check the method and email below. Use the email registered with your payout provider so Support can verify it."}
+            </DialogDescription>
+          </DialogHeader>
+          {confirmation && (
+            <div className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+              <TriangleAlert
+                className="mt-0.5 size-4 shrink-0"
+                aria-hidden="true"
+              />
+              <div className="min-w-0">
+                <p className="font-semibold">
+                  {writerPayoutLabels[confirmation.details.method]}
+                </p>
+                <p className="wrap-anywhere">{confirmation.details.email}</p>
+              </div>
+            </div>
+          )}
           {problem && (
             <p role="alert" className="text-sm text-red-700">
               {problem}
             </p>
           )}
-          <Button
-            type="submit"
-            className="bg-indigo-700 text-white hover:bg-indigo-800"
-            disabled={busy || error}
-          >
-            {busy ? "Submitting…" : "Submit for confirmation"}
-          </Button>
-        </form>
-      )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setConfirmation(null)}
+            >
+              {deleting ? "Keep payout method" : "Go back"}
+            </Button>
+            <Button
+              type="button"
+              variant={deleting ? "destructive" : "default"}
+              className={
+                deleting
+                  ? undefined
+                  : "bg-indigo-700 text-white hover:bg-indigo-800"
+              }
+              disabled={busy}
+              onClick={() => void confirm()}
+            >
+              {deleting
+                ? busy
+                  ? "Deleting…"
+                  : "Delete payout method"
+                : busy
+                  ? "Submitting…"
+                  : "Submit for review"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

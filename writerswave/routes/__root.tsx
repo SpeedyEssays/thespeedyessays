@@ -1,6 +1,7 @@
 import { createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
+import favicon from "../assets/favicon.png?url&no-inline";
 import { WriterBrand } from "../brand";
 import "../../src/styles.css";
 import "../design.css";
@@ -20,6 +21,7 @@ export const Route = createRootRoute({
       { name: "theme-color", content: "#151f35" },
     ],
     links: [
+      { rel: "icon", type: "image/png", sizes: "32x32", href: favicon },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       {
         rel: "preconnect",

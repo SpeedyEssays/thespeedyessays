@@ -51,11 +51,13 @@ export function WriterOrder({
   code,
   chat,
   onChange,
+  onApplied,
   onDecline,
 }: {
   code: string;
   chat?: WriterChannel;
   onChange: () => void;
+  onApplied: () => void;
   onDecline: () => void;
 }) {
   const load = useCallback(
@@ -86,7 +88,8 @@ export function WriterOrder({
     try {
       await applyForWriterOrder({ data: { code } });
       setApplied(true);
-      changed();
+      refresh();
+      onApplied();
     } catch (failure) {
       setProblem(
         failure instanceof Error

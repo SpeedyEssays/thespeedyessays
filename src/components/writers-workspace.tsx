@@ -8,6 +8,7 @@ import {
   CircleUserRound,
   ClipboardList,
   Clock3,
+  RefreshCw,
   RotateCcw,
   Scale,
   Headphones,
@@ -134,7 +135,7 @@ export function WritersWorkspace({
       ? "applied"
       : requestedStage;
   const activeView = view === "accounts" ? "earnings" : view;
-  const { data, error, refresh } = useInboxData(
+  const { data, error, refresh, refreshing } = useInboxData(
     getWriterWorkspace,
     15_000,
     Boolean(initial),
@@ -149,49 +150,19 @@ export function WritersWorkspace({
   }, [sessionBlocked]);
   const [supportOpen, setSupportOpen] = useState(false);
   const navigate = useNavigate();
-  const seen = useRef<{
-    orders: Set<string>;
-    offers: Set<string>;
-    openedAt: number;
-  } | null>(null);
+  const seenOffers = useRef<Set<string> | null>(null);
   useEffect(() => {
     if (!watchedWork) return;
     const offerIds = watchedWork.assigned.flatMap((item) =>
       item.stage === "offer" && item.assignmentId ? [item.assignmentId] : [],
     );
-    const previous = seen.current;
+    const previous = seenOffers.current;
     if (!previous) {
-      seen.current = {
-        orders: new Set(watchedWork.market.map((item) => item.code)),
-        offers: new Set(offerIds),
-        openedAt: Date.now(),
-      };
+      seenOffers.current = new Set(offerIds);
       return;
     }
-    const posted = watchedWork.market.filter(
-      (item) =>
-        !previous.orders.has(item.code) &&
-        Date.parse(item.postedAt) >= previous.openedAt,
-    );
-    const assigned = offerIds.filter((id) => !previous.offers.has(id));
-    watchedWork.market.forEach((item) => previous.orders.add(item.code));
-    offerIds.forEach((id) => previous.offers.add(id));
-    if (posted.length) {
-      toast.info(
-        posted.length === 1
-          ? "New order available"
-          : posted.length + " new orders available",
-        {
-          description:
-            posted.length === 1 ? posted[0].topic || posted[0].code : undefined,
-          action: {
-            label: "View orders",
-            onClick: () =>
-              void navigate({ to: "/writers", search: { view: "available" } }),
-          },
-        },
-      );
-    }
+    const assigned = offerIds.filter((id) => !previous.has(id));
+    offerIds.forEach((id) => previous.add(id));
     if (assigned.length) {
       toast.info(
         assigned.length === 1
@@ -305,7 +276,6 @@ export function WritersWorkspace({
     );
 
   const work = workspace.work;
-  const appliedCodes = new Set(work.applied.map((item) => item.code));
   const inProgress = work.assigned.filter((item) => item.stage === "active");
   const revisions = work.assigned.filter((item) => item.stage === "revision");
   const inReview = work.assigned.filter(
@@ -336,7 +306,7 @@ export function WritersWorkspace({
       name={workspace.account.name}
       writerNumber={workspace.account.writerNumber}
     >
-      <div className="grid items-start gap-5 lg:grid-cols-[13.5rem_minmax(0,1fr)]">
+      <div className="grid items-start gap-5 lg:grid-cols-[15rem_minmax(0,1fr)]">
         <aside className="min-w-0 space-y-3 lg:sticky lg:top-5">
           <nav
             aria-label="Writer workspace"
@@ -354,7 +324,7 @@ export function WritersWorkspace({
                     : undefined
                 }
                 className={cn(
-                  "inline-flex min-h-10 shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-indigo-600",
+                  "inline-flex min-h-10 shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-indigo-600 lg:min-h-11",
                   activeView === destination
                     ? "bg-indigo-100 text-indigo-950"
                     : "text-slate-700 hover:bg-slate-100 hover:text-slate-950",
@@ -411,6 +381,14 @@ export function WritersWorkspace({
                 code={order}
                 chat={chat}
                 onChange={refresh}
+                onApplied={() => {
+                  refresh();
+                  toast.success("Application sent.");
+                  void navigate({
+                    to: "/writers",
+                    search: { view: "assignments", stage: "applied" },
+                  });
+                }}
                 onDecline={() =>
                   void navigate({
                     to: "/writers",
@@ -454,8 +432,9 @@ export function WritersWorkspace({
                   <OrderList
                     title="Available orders"
                     rows={work.market}
-                    appliedCodes={appliedCodes}
                     view={view}
+                    onRefresh={refresh}
+                    refreshing={refreshing}
                   />
                 </>
               )}
@@ -464,8 +443,9 @@ export function WritersWorkspace({
                   key="in-progress"
                   title="In progress"
                   rows={inProgress}
-                  appliedCodes={appliedCodes}
                   view={view}
+                  onRefresh={refresh}
+                  refreshing={refreshing}
                 />
               )}
               {view === "revision" && (
@@ -473,8 +453,9 @@ export function WritersWorkspace({
                   key="on-revision"
                   title="On revision"
                   rows={revisions}
-                  appliedCodes={appliedCodes}
                   view={view}
+                  onRefresh={refresh}
+                  refreshing={refreshing}
                 />
               )}
               {view === "assignments" && (
@@ -520,9 +501,10 @@ export function WritersWorkspace({
                     key={stage}
                     title={writerOrderTabLabels[stage]}
                     rows={stageRows}
-                    appliedCodes={appliedCodes}
                     view={view}
                     stage={stage}
+                    onRefresh={refresh}
+                    refreshing={refreshing}
                   />
                 </section>
               )}
@@ -899,15 +881,17 @@ function Metric({
 function OrderList({
   title,
   rows,
-  appliedCodes,
   view,
   stage,
+  onRefresh,
+  refreshing,
 }: {
   title: string;
   rows: Order[];
-  appliedCodes: ReadonlySet<string>;
-  view: (typeof views)[number];
+  view: View;
   stage?: WriterOrderTab;
+  onRefresh: () => void;
+  refreshing: boolean;
 }) {
   const now = useOrderClock();
   const [search, setSearch] = useState("");
@@ -937,6 +921,19 @@ function OrderList({
           </p>
         </div>
         <div className="flex w-full flex-wrap items-end gap-2 sm:w-auto">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onRefresh}
+            disabled={refreshing}
+            aria-busy={refreshing}
+          >
+            <RefreshCw
+              aria-hidden="true"
+              className={refreshing ? "motion-safe:animate-spin" : undefined}
+            />
+            {refreshing ? "Refreshing…" : "Refresh orders"}
+          </Button>
           <label className="grid gap-1 text-xs font-semibold text-slate-700">
             Orders per page
             <select
@@ -1027,11 +1024,6 @@ function OrderList({
                       row.slideCount,
                     )}
                   </p>
-                  {!row.assignmentId && appliedCodes.has(row.code) && (
-                    <Badge variant="secondary" className="mt-1">
-                      Applied
-                    </Badge>
-                  )}
                 </TableCell>
                 <TableCell className="font-semibold tabular-nums">
                   {formatUSD(row.feeCents / 100)}

@@ -50,10 +50,31 @@ export const saveWriterPhone = createServerFn({ method: "POST" })
     if (!updated) throw new Error("Your writer profile is unavailable.");
   });
 
+const payoutVersion = sql<string>`extract(epoch from ${writerPayoutAccounts.updatedAt})::text`;
+const payoutSnapshotInput = z.object({
+  revision: z.number().int().positive(),
+  version: z
+    .string()
+    .max(32)
+    .regex(/^\d+(\.\d+)?$/),
+});
+
+function payoutSnapshot(
+  writerId: string,
+  snapshot: z.infer<typeof payoutSnapshotInput>,
+) {
+  return and(
+    eq(writerPayoutAccounts.writerId, writerId),
+    eq(writerPayoutAccounts.revision, snapshot.revision),
+    eq(payoutVersion, snapshot.version),
+  );
+}
+
 const payoutView = {
   method: writerPayoutAccounts.method,
   email: writerPayoutAccounts.email,
   revision: writerPayoutAccounts.revision,
+  version: payoutVersion,
   updatedAt: writerPayoutAccounts.updatedAt,
   confirmedAt: writerPayoutAccounts.confirmedAt,
 };
@@ -102,7 +123,35 @@ export const submitWriterPayout = createServerFn({ method: "POST" })
         .returning();
       if (!entry)
         throw new Error(
-          "Your payout details are confirmed. Contact Support and be ready to complete verification.",
+          "Your payout details are confirmed. Delete the existing method before submitting a replacement.",
+        );
+    }),
+  );
+
+export const deleteWriterPayout = createServerFn({ method: "POST" })
+  .middleware([requireWriter])
+  .validator(payoutSnapshotInput)
+  .handler(({ data, context }) =>
+    getDb().transaction(async (tx) => {
+      const writerId = context.user.id;
+      await ensureActiveWriter(tx, writerId, true);
+      const [deleted] = await tx
+        .delete(writerPayoutAccounts)
+        .where(
+          and(
+            payoutSnapshot(writerId, data),
+            isNotNull(writerPayoutAccounts.confirmedAt),
+          ),
+        )
+        .returning();
+      if (deleted) return;
+      const [current] = await tx
+        .select({ writerId: writerPayoutAccounts.writerId })
+        .from(writerPayoutAccounts)
+        .where(eq(writerPayoutAccounts.writerId, writerId));
+      if (current)
+        throw new Error(
+          "Your payout details changed. Close this popup and review the current method.",
         );
     }),
   );
@@ -135,9 +184,8 @@ export const listWriterPayoutsForStaff = createServerFn({ method: "GET" })
 export const reviewWriterPayout = createServerFn({ method: "POST" })
   .middleware([requireAdmin])
   .validator(
-    z.object({
+    payoutSnapshotInput.extend({
       writerId: z.uuid(),
-      revision: z.number().int().positive(),
       confirm: z.boolean(),
     }),
   )
@@ -152,8 +200,7 @@ export const reviewWriterPayout = createServerFn({ method: "POST" })
       })
       .where(
         and(
-          eq(writerPayoutAccounts.writerId, data.writerId),
-          eq(writerPayoutAccounts.revision, data.revision),
+          payoutSnapshot(data.writerId, data),
           data.confirm
             ? isNull(writerPayoutAccounts.confirmedAt)
             : isNotNull(writerPayoutAccounts.confirmedAt),

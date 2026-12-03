@@ -103,10 +103,8 @@ export const getWriterWorkspace = createServerFn({ method: "GET" })
     const db = getDb();
     const now = new Date();
     const writerId = context.user.id;
-    const available = marketOrderFilter(db, now);
     const [
-      market,
-      applied,
+      openOrders,
       jobs,
       [totals],
       messages,
@@ -115,16 +113,24 @@ export const getWriterWorkspace = createServerFn({ method: "GET" })
       balanceCents,
     ] = await Promise.all([
       db
-        .select({ ...writerOrderSummaryFields, postedAt: orders.createdAt })
+        .select({
+          ...writerOrderSummaryFields,
+          appliedAt: writerApplications.appliedAt,
+        })
         .from(orders)
-        .where(available)
-        .orderBy(desc(orders.createdAt), desc(orders.id)),
-      db
-        .select({ order: writerOrderSummaryFields })
-        .from(writerApplications)
-        .innerJoin(orders, eq(orders.id, writerApplications.orderId))
-        .where(and(eq(writerApplications.writerId, writerId), available))
-        .orderBy(desc(writerApplications.appliedAt)),
+        .leftJoin(
+          writerApplications,
+          and(
+            eq(orders.id, writerApplications.orderId),
+            eq(writerApplications.writerId, writerId),
+          ),
+        )
+        .where(marketOrderFilter(db, now))
+        .orderBy(
+          sql`${writerApplications.appliedAt} desc nulls last`,
+          desc(orders.createdAt),
+          desc(orders.id),
+        ),
       db
         .select({
           order: writerOrderSummaryFields,
@@ -197,14 +203,17 @@ export const getWriterWorkspace = createServerFn({ method: "GET" })
         .limit(60),
       writerBalance(db, writerId),
     ]);
+    const market: ReturnType<typeof writerOrderSummary>[] = [];
+    const applied: typeof market = [];
+    for (const { appliedAt, ...order } of openOrders) {
+      const list = appliedAt ? applied : market;
+      list.push(writerOrderSummary(order, now));
+    }
     return {
       account,
       work: {
-        market: market.map(({ postedAt, ...order }) => ({
-          ...writerOrderSummary(order, now),
-          postedAt: postedAt.toISOString(),
-        })),
-        applied: applied.map(({ order }) => writerOrderSummary(order, now)),
+        market,
+        applied,
         assigned: jobs.map(({ order, assignment, submitted }) =>
           writerOrderSummary(order, now, assignment, Boolean(submitted)),
         ),

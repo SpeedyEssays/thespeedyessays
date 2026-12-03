@@ -10,7 +10,7 @@ export const Route = createFileRoute("/writers")({
   validateSearch: (search) => writerWorkspaceSearch.parse(search),
   headers: () => ({
     "Cache-Control": "private, no-store",
-    "Referrer-Policy": "no-referrer",
+    "Referrer-Policy": "same-origin",
   }),
   loader: async () => {
     const access = await getWriterAccess();

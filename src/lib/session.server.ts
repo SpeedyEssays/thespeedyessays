@@ -118,7 +118,13 @@ export async function signOutBrowserSession() {
 export async function signOutRequest(request: Request) {
   const headers = { 'Cache-Control': 'private, no-store' }
   if (!useSupabase) return new Response(null, { status: 404, headers })
-  if (request.headers.get('origin') !== new URL(request.url).origin) {
+  const origin = request.headers.get('origin')
+  // Older writer tabs use no-referrer, which suppresses Origin on form posts.
+  const sameOriginWriterForm =
+    writersWaveDeployment &&
+    (origin === null || origin === 'null') &&
+    request.headers.get('sec-fetch-site') === 'same-origin'
+  if (origin !== new URL(request.url).origin && !sameOriginWriterForm) {
     return new Response(null, { status: 403, headers })
   }
   try {
@@ -128,6 +134,6 @@ export async function signOutRequest(request: Request) {
   }
   return new Response(null, {
     status: 303,
-    headers: { ...headers, Location: writersWaveDeployment ? '/account?notice=signed-out' : '/' },
+    headers: { ...headers, Location: writersWaveDeployment ? '/account?notice=expired' : '/' },
   })
 }

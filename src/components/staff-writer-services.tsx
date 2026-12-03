@@ -52,6 +52,7 @@ export function StaffWriterPayouts() {
         data: {
           writerId: selected.writerId,
           revision: selected.revision,
+          version: selected.version,
           confirm: !selected.confirmedAt,
         },
       });
