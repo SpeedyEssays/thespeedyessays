@@ -386,7 +386,8 @@ export function WritersWorkspace({
                   toast.success("Application sent.");
                   void navigate({
                     to: "/writers",
-                    search: { view: "assignments", stage: "applied" },
+                    search: { view: "available" },
+                    replace: true,
                   });
                 }}
                 onDecline={() =>

@@ -10,6 +10,7 @@ export function writerAccountMessage({
   action,
   nextSteps,
   dedicated,
+  securityEmail = true,
 }: {
   id: string;
   to: string;
@@ -19,12 +20,14 @@ export function writerAccountMessage({
   action?: { label: string; href: string };
   nextSteps?: string;
   dedicated: boolean;
+  securityEmail?: boolean;
 }): GmailMessage {
   const firstName = name?.trim().split(/\s+/, 1)[0]?.slice(0, 40);
   const greeting = firstName ? "Hi " + firstName + "," : "Hi there,";
-  const footer = action
-    ? "You can ignore this email if you didn’t request it."
-    : "";
+  const footer =
+    action && securityEmail
+      ? "You can ignore this email if you didn’t request it."
+      : "";
   const href = action ? escapeEmailHtml(action.href) : "";
   const label = action ? escapeEmailHtml(action.label) : "";
   const text = [
@@ -58,4 +61,26 @@ ${action ? `<p style="margin:0 0 8px;color:#55647b;font-size:13px">If the button
     html,
     ...(dedicated && { sender: "writerswave" }),
   };
+}
+
+export function writerApprovalMessage(
+  writer: { id: string; email: string; name: string },
+  origin: string,
+) {
+  return writerAccountMessage({
+    id: "writer-approved:" + writer.id,
+    to: writer.email,
+    name: writer.name,
+    subject: "Your WritersWave application is approved",
+    description:
+      "Congratulations and welcome to WritersWave! Our editorial team reviewed your application and approved your writer account.",
+    action: {
+      label: "Sign in to WritersWave",
+      href: new URL("/account", origin).href,
+    },
+    nextSteps:
+      "Sign in with the email and password you used to apply. You can now browse Available orders, apply for assignments, and contact Writer Support from your workspace.",
+    dedicated: true,
+    securityEmail: false,
+  });
 }

@@ -553,7 +553,7 @@ function WriterPaymentFaq({ onSupport }: { onSupport: () => void }) {
     ],
     [
       "Which payment accounts can I use?",
-      "Choose Payoneer or PayPal under Accounts. Support must confirm your method before you can request a payout. To switch methods, delete your confirmed method and submit a replacement for review.",
+      "Choose Payoneer or PayPal under Accounts. Support must confirm your method before you can request a payout. To change a confirmed method, open a payout ticket and ask Support to unlock it.",
     ],
     [
       "What happens after I submit a request?",

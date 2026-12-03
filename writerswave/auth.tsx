@@ -38,7 +38,7 @@ const screen = {
   ],
   signup: [
     "Create your account",
-    "Join WritersWave and apply for writing assignments.",
+    "Confirm your email, then complete a timed quiz and writing sample.",
     "Create writer account",
   ],
   forgot: [
@@ -241,7 +241,7 @@ export function WriterAuth({
           registration_portal: writerRegistrationPortal,
         });
         setMessage(
-          "Check your inbox for a WritersWave confirmation link. Once you confirm your email, the team will review your account.",
+          "Check your inbox or spam folder for the confirmation link. Confirm your email to start the WritersWave assessment.",
         );
       } else if (mode === "forgot") {
         await requestPasswordRecovery(email);

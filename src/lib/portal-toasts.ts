@@ -32,7 +32,7 @@ export function handlePortalSessionError(error: unknown) {
       : error.message === sessionExpired
         ? "expired"
         : null;
-  if (writersWaveDeployment && window.location.pathname === "/writers") {
+  if (writersWaveDeployment && /^\/(writers|assessment)$/.test(window.location.pathname)) {
     const notice = error.message === writerAccountBlocked ? "blocked" : problem;
     if (!notice) return false;
     if (!redirecting) {

@@ -200,7 +200,7 @@ function createWriterMessages(
         "Welcome to WritersWave",
         "Confirm your email address to finish creating your writer account.",
         { label: "Confirm email address", hash },
-        "The editorial team reviews new accounts after email confirmation. Once approved, you can browse assignments, submit work, and see your earnings.",
+        "After confirming, complete the timed quiz and writing sample. The editorial team will review your application and email you when your account is approved.",
       ),
     ];
   if (type === "email_change") {

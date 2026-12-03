@@ -5,7 +5,13 @@ import {
   parsePhoneNumberFromString,
   type CountryCode,
 } from "libphonenumber-js/min";
-import { CircleCheck, Mail, Phone, Trash2, TriangleAlert } from "lucide-react";
+import {
+  CircleCheck,
+  LockKeyhole,
+  Mail,
+  Phone,
+  TriangleAlert,
+} from "lucide-react";
 import { toast } from "sonner";
 import { LocalTime } from "@/components/local-time";
 import { Badge } from "@/components/ui/badge";
@@ -23,7 +29,6 @@ import { auth } from "@/lib/supabase-account";
 import { normalizeWriterPhone } from "@/lib/writer-phone";
 import { useInboxData } from "@/lib/use-inbox-data";
 import {
-  deleteWriterPayout,
   getWriterPayout,
   saveWriterPhone,
   submitWriterPayout,
@@ -37,12 +42,6 @@ import {
 
 const loadPayout = async () => ({ account: await getWriterPayout() });
 type PayoutDetails = { method: WriterPayoutMethod; email: string };
-type PayoutConfirmation =
-  | { action: "submit"; details: PayoutDetails }
-  | {
-      action: "delete";
-      details: NonNullable<Awaited<ReturnType<typeof getWriterPayout>>>;
-    };
 
 export function WriterAccounts({
   onSupport,
@@ -58,12 +57,9 @@ export function WriterAccounts({
     refreshing,
   } = useInboxData(loadPayout, 15_000);
   const data = result?.account;
-  const [confirmation, setConfirmation] = useState<PayoutConfirmation | null>(
-    null,
-  );
+  const [confirmation, setConfirmation] = useState<PayoutDetails | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
-  const deleting = confirmation?.action === "delete";
 
   function checkDetails(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -71,11 +67,8 @@ export function WriterAccounts({
     const form = new FormData(event.currentTarget);
     setProblem("");
     setConfirmation({
-      action: "submit",
-      details: {
-        method: form.get("method") as WriterPayoutMethod,
-        email: String(form.get("email") ?? "").trim(),
-      },
+      method: form.get("method") as WriterPayoutMethod,
+      email: String(form.get("email") ?? "").trim(),
     });
   }
 
@@ -84,14 +77,8 @@ export function WriterAccounts({
     setBusy(true);
     setProblem("");
     try {
-      if (confirmation.action === "delete") {
-        const { revision, version } = confirmation.details;
-        await deleteWriterPayout({ data: { revision, version } });
-        toast.success("Payout method deleted.");
-      } else {
-        await submitWriterPayout({ data: confirmation.details });
-        toast.success("Payout details sent to Support for confirmation.");
-      }
+      await submitWriterPayout({ data: confirmation });
+      toast.success("Payout details sent to Support for confirmation.");
       setConfirmation(null);
       refresh();
       onChange();
@@ -150,27 +137,18 @@ export function WriterAccounts({
               </p>
             </div>
           </div>
-          <p className="text-sm text-slate-700">
-            To change your payout details, delete this method and submit a new
-            one for Support to confirm.
+          <p className="flex items-start gap-2 text-sm text-slate-700">
+            <LockKeyhole
+              className="mt-0.5 size-4 shrink-0"
+              aria-hidden="true"
+            />
+            This method is locked. To request a change, open a ticket under
+            Payout details. Support will verify your request before unlocking
+            the method.
           </p>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              className="border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800"
-              disabled={busy || refreshing || error}
-              onClick={() => {
-                setProblem("");
-                setConfirmation({ action: "delete", details: data });
-              }}
-            >
-              <Trash2 aria-hidden="true" /> Delete payout method
-            </Button>
-            <Button type="button" variant="outline" onClick={onSupport}>
-              Contact Support
-            </Button>
-          </div>
+          <Button type="button" variant="outline" onClick={onSupport}>
+            Open Writer Support
+          </Button>
         </div>
       ) : (
         <form
@@ -227,15 +205,10 @@ export function WriterAccounts({
       >
         <DialogContent showCloseButton={false}>
           <DialogHeader>
-            <DialogTitle>
-              {deleting
-                ? "Delete this payout method?"
-                : "Check your payout details"}
-            </DialogTitle>
+            <DialogTitle>Check your payout details</DialogTitle>
             <DialogDescription>
-              {deleting
-                ? "You’ll need a newly confirmed method to request another payout. Any payment requests you’ve already submitted keep their original details."
-                : "Double-check the method and email below. Use the email registered with your payout provider so Support can verify it."}
+              Double-check the method and email below. Use the email registered
+              with your payout provider so Support can verify it.
             </DialogDescription>
           </DialogHeader>
           {confirmation && (
@@ -246,9 +219,9 @@ export function WriterAccounts({
               />
               <div className="min-w-0">
                 <p className="font-semibold">
-                  {writerPayoutLabels[confirmation.details.method]}
+                  {writerPayoutLabels[confirmation.method]}
                 </p>
-                <p className="wrap-anywhere">{confirmation.details.email}</p>
+                <p className="wrap-anywhere">{confirmation.email}</p>
               </div>
             </div>
           )}
@@ -264,26 +237,15 @@ export function WriterAccounts({
               disabled={busy}
               onClick={() => setConfirmation(null)}
             >
-              {deleting ? "Keep payout method" : "Go back"}
+              Go back
             </Button>
             <Button
               type="button"
-              variant={deleting ? "destructive" : "default"}
-              className={
-                deleting
-                  ? undefined
-                  : "bg-indigo-700 text-white hover:bg-indigo-800"
-              }
+              className="bg-indigo-700 text-white hover:bg-indigo-800"
               disabled={busy}
               onClick={() => void confirm()}
             >
-              {deleting
-                ? busy
-                  ? "Deleting…"
-                  : "Delete payout method"
-                : busy
-                  ? "Submitting…"
-                  : "Submit for review"}
+              {busy ? "Submitting…" : "Submit for review"}
             </Button>
           </DialogFooter>
         </DialogContent>

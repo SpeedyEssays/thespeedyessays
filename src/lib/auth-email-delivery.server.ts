@@ -78,8 +78,10 @@ export class AuthEmailDelivery {
     }
     if (!delivery) return;
 
-    const welcome = delivery.messages.some((message) =>
-      message.id.startsWith("welcome:google:"),
+    const welcome = delivery.messages.some(
+      (message) =>
+        message.id.startsWith("welcome:google:") ||
+        message.id.startsWith("auth:writer-approved:"),
     );
     if (
       Date.now() - delivery.createdAt >=

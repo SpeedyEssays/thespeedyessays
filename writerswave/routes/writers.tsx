@@ -24,6 +24,12 @@ export const Route = createFileRoute("/writers")({
         headers: { "Cache-Control": "private, no-store" },
       });
     }
+    if (access.status === "pending") {
+      throw redirect({
+        href: "/assessment",
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
     const workspace = await getWriterWorkspace();
     if (workspace.account.status === "blocked") {
       throw redirect({

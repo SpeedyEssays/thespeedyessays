@@ -123,35 +123,7 @@ export const submitWriterPayout = createServerFn({ method: "POST" })
         .returning();
       if (!entry)
         throw new Error(
-          "Your payout details are confirmed. Delete the existing method before submitting a replacement.",
-        );
-    }),
-  );
-
-export const deleteWriterPayout = createServerFn({ method: "POST" })
-  .middleware([requireWriter])
-  .validator(payoutSnapshotInput)
-  .handler(({ data, context }) =>
-    getDb().transaction(async (tx) => {
-      const writerId = context.user.id;
-      await ensureActiveWriter(tx, writerId, true);
-      const [deleted] = await tx
-        .delete(writerPayoutAccounts)
-        .where(
-          and(
-            payoutSnapshot(writerId, data),
-            isNotNull(writerPayoutAccounts.confirmedAt),
-          ),
-        )
-        .returning();
-      if (deleted) return;
-      const [current] = await tx
-        .select({ writerId: writerPayoutAccounts.writerId })
-        .from(writerPayoutAccounts)
-        .where(eq(writerPayoutAccounts.writerId, writerId));
-      if (current)
-        throw new Error(
-          "Your payout details changed. Close this popup and review the current method.",
+          "Your payout details are locked. Open a payout ticket and ask Support to unlock them.",
         );
     }),
   );

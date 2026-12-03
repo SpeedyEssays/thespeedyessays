@@ -420,6 +420,41 @@ export const writerProfiles = pgTable.withRLS('writer_profiles', {
   check('writer_profiles_status_valid', sql`${t.status} in ('pending','active','blocked')`),
 ])
 
+export const writerAssessments = pgTable.withRLS('writer_assessments', {
+  writerId: text('writer_id').primaryKey().references(() => writerProfiles.userId, { onDelete: 'cascade' }),
+  quizStartedAt: timestamp('quiz_started_at', { withTimezone: true }).notNull(),
+  quizSubmittedAt: timestamp('quiz_submitted_at', { withTimezone: true }),
+  score: integer(),
+  essayPrompt: text('essay_prompt'),
+  essayStartedAt: timestamp('essay_started_at', { withTimezone: true }),
+  essay: text(),
+  essaySubmittedAt: timestamp('essay_submitted_at', { withTimezone: true }),
+  declinedAt: timestamp('declined_at', { withTimezone: true }),
+  approvalEmailQueuedAt: timestamp('approval_email_queued_at', { withTimezone: true }),
+}, (t) => [
+  check('writer_assessments_quiz_valid', sql`
+    (${t.quizSubmittedAt} is null and ${t.score} is null)
+    or (${t.quizSubmittedAt} is not null and ${t.score} is not null and ${t.score} between 0 and 20
+      and ${t.quizSubmittedAt} >= ${t.quizStartedAt}
+      and ${t.quizSubmittedAt} < ${t.quizStartedAt} + interval '10 minutes')
+  `),
+  check('writer_assessments_essay_start_valid', sql`
+    (${t.essayStartedAt} is null and ${t.essayPrompt} is null)
+    or (${t.essayStartedAt} is not null and ${t.essayPrompt} is not null
+      and ${t.quizSubmittedAt} is not null and ${t.essayStartedAt} >= ${t.quizSubmittedAt})
+  `),
+  check('writer_assessments_essay_submission_valid', sql`
+    (${t.essaySubmittedAt} is null and ${t.essay} is null)
+    or (${t.essaySubmittedAt} is not null and ${t.essay} is not null
+      and ${t.essayStartedAt} is not null and ${t.essaySubmittedAt} >= ${t.essayStartedAt}
+      and ${t.essaySubmittedAt} < ${t.essayStartedAt} + interval '30 minutes')
+  `),
+  check('writer_assessments_review_valid', sql`
+    (${t.declinedAt} is null or ${t.essaySubmittedAt} is not null)
+    and (${t.approvalEmailQueuedAt} is null or (${t.essaySubmittedAt} is not null and ${t.declinedAt} is null))
+  `),
+])
+
 export const writerApplications = pgTable.withRLS('writer_applications', {
   orderId: integer('order_id').notNull().references(() => orders.id, { onDelete: 'cascade' }),
   writerId: text('writer_id').notNull().references(() => writerProfiles.userId),

@@ -1,12 +1,7 @@
-import { useState } from "react";
-import { Link } from "@tanstack/react-router";
-import {
-  ArrowUpRight,
-  ClipboardList,
-  FileText,
-  MessageSquare,
-  Users,
-} from "lucide-react";
+import { useCallback, useState } from "react";
+import { ArrowUpRight, Users } from "lucide-react";
+import { toast } from "sonner";
+import { StaffWriterActivity } from "@/components/staff-writer-activity";
 import {
   StaffWriterAnnouncements,
   StaffWriterPayouts,
@@ -34,56 +29,85 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  changeWriterStatus,
+  listStaffWriters,
+} from "@/lib/staff-writer-accounts.functions";
+import { getWriterAssessmentForStaff } from "@/lib/writer-assessment.functions";
+import {
+  writerAssessmentLabels,
+  writerQuizLength,
+  writerQuizPassScore,
+} from "@/lib/writer-assessment";
 import { useInboxData } from "@/lib/use-inbox-data";
-import { changeWriterStatus, listStaffWriters } from "@/lib/writers.functions";
-import { writerDisplayId, writerFileLabels } from "@/lib/writers";
+import { writerDisplayId } from "@/lib/writers";
 
-type Writer = Awaited<ReturnType<typeof listStaffWriters>>["writers"][number];
+type Writer = Awaited<ReturnType<typeof listStaffWriters>>[number];
+type Decision = "active" | "blocked" | "declined";
+const writersPerPage = 10;
 
 export function StaffWriters() {
   const { data, error, refresh } = useInboxData(listStaffWriters, 15_000);
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Writer | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
-  const queries = search.trim().toLowerCase();
+  const query = search.trim().toLowerCase();
+  const writers =
+    data?.filter((writer) =>
+      [writer.name, writer.email, writerDisplayId(writer.writerNumber)]
+        .join(" ")
+        .toLowerCase()
+        .includes(query),
+    ) ?? [];
+  const ready =
+    data?.filter(
+      (writer) => writer.status === "pending" && writer.assessment === "review",
+    ).length ?? 0;
+  const pages = Math.max(1, Math.ceil(writers.length / writersPerPage));
+  const currentPage = Math.min(page, pages);
 
-  async function changeStatus() {
-    if (!selected || busy) return;
+  async function change(writer: Writer, status: Decision) {
+    if (busy) return;
     setBusy(true);
     setProblem("");
     try {
-      await changeWriterStatus({
-        data: {
-          writerId: selected.id,
-          status: selected.status === "active" ? "blocked" : "active",
-        },
+      const result = await changeWriterStatus({
+        data: { writerId: writer.id, status, previousStatus: writer.status },
       });
       setSelected(null);
       refresh();
+      if (result.approvalEmail === "pending")
+        toast.warning(
+          "Writer approved. The welcome email is waiting to be queued.",
+        );
+      else if (result.approvalEmail === "queued")
+        toast.success(
+          writer.status === "pending"
+            ? "Writer approved. Welcome email queued."
+            : "Approval email queued.",
+        );
+      else if (status === "declined") toast.success("Application declined.");
+      else
+        toast.success(
+          status === "blocked"
+            ? "Writer access blocked."
+            : "Writer access restored.",
+        );
     } catch (failure) {
-      setProblem(
+      refresh();
+      const message =
         failure instanceof Error
           ? failure.message
-          : "Could not update this writer.",
-      );
+          : "Could not update this writer.";
+      if (selected) setProblem(message);
+      else toast.error(message);
     } finally {
       setBusy(false);
     }
   }
 
-  const writers =
-    data?.writers.filter((writer) =>
-      (
-        writer.name +
-        " " +
-        writer.email +
-        " " +
-        writerDisplayId(writer.writerNumber)
-      )
-        .toLowerCase()
-        .includes(queries),
-    ) ?? [];
   return (
     <section className="space-y-5" aria-labelledby="staff-writers">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -96,152 +120,58 @@ export function StaffWriters() {
           </a>
         </Button>
       </div>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          Writer activity couldn’t load. Retrying…
-        </p>
-      )}
-      {!data && !error && (
-        <p role="status" className="text-sm text-muted-foreground">
-          Loading writer accounts and assignments…
-        </p>
-      )}
-      {data && (
-        <Tabs defaultValue="activity">
-          <TabsList
-            aria-label="Writer management"
-            className="h-auto max-w-full flex-wrap justify-start"
-          >
-            <TabsTrigger value="activity">Order activity</TabsTrigger>
-            <TabsTrigger value="accounts">
-              <Users /> Writer accounts{" "}
-              <Badge variant="secondary">
-                {
-                  data.writers.filter((item) => item.status === "pending")
-                    .length
-                }{" "}
-                pending
-              </Badge>
-            </TabsTrigger>
-            <TabsTrigger value="tickets">Support tickets</TabsTrigger>
-            <TabsTrigger value="payouts">Payout accounts</TabsTrigger>
-            <TabsTrigger value="payments">Payment requests</TabsTrigger>
-            <TabsTrigger value="announcements">Announcements</TabsTrigger>
-          </TabsList>
-          <TabsContent
-            value="activity"
-            className="mt-3 grid gap-4 sm:grid-cols-2"
-          >
-            <section className="space-y-3 rounded-xl border bg-card p-4">
-              <h3 className="flex items-center gap-2 font-sans text-base font-semibold">
-                <ClipboardList className="size-4" /> Orders with applicants
-              </h3>
-              {data.applications.length === 0 && (
-                <p className="text-sm text-muted-foreground">
-                  No orders awaiting assignment.
-                </p>
-              )}
-              {data.applications.map((item) => (
-                <div
-                  key={item.code}
-                  className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-sm"
-                >
-                  <OrderLink code={item.code} />{" "}
-                  <span>{item.applicants} applied</span>
-                </div>
-              ))}
-            </section>
-            <section className="space-y-3 rounded-xl border bg-card p-4">
-              <h3 className="font-sans text-base font-semibold">
-                Extension requests
-              </h3>
-              {data.extensions.length === 0 && (
-                <p className="text-sm text-muted-foreground">
-                  No requests awaiting review.
-                </p>
-              )}
-              {data.extensions.map((item) => (
-                <div
-                  key={item.code}
-                  className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-sm"
-                >
-                  <OrderLink code={item.code} />
-                  <span>{item.name}</span>
-                  <LocalTime
-                    at={item.at}
-                    className="text-xs text-muted-foreground"
-                  />
-                </div>
-              ))}
-            </section>
-            <section className="space-y-3 rounded-xl border bg-card p-4">
-              <h3 className="flex items-center gap-2 font-sans text-base font-semibold">
-                <FileText className="size-4" /> Recent submissions
-              </h3>
-              {data.submissions.length === 0 && (
-                <p className="text-sm text-muted-foreground">
-                  Writer files will appear here.
-                </p>
-              )}
-              {data.submissions.map((item) => (
-                <div
-                  key={item.code + item.at + item.name}
-                  className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-sm"
-                >
-                  <div className="min-w-0">
-                    <p className="break-all font-medium">{item.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {writerFileLabels[item.kind]} · <LocalTime at={item.at} />
-                    </p>
-                  </div>
-                  <OrderLink code={item.code} />
-                </div>
-              ))}
-            </section>
-            <section className="space-y-3 rounded-xl border bg-card p-4">
-              <h3 className="flex items-center gap-2 font-sans text-base font-semibold">
-                <MessageSquare className="size-4" /> Unread messages from
-                writers
-              </h3>
-              {data.messages.length === 0 && (
-                <p className="text-sm text-muted-foreground">
-                  No unread writer messages.
-                </p>
-              )}
-              {data.messages.map((item) => (
-                <div
-                  key={item.code}
-                  className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-sm"
-                >
-                  <OrderLink code={item.code} />{" "}
-                  <Badge>{item.unread} unread</Badge>
-                </div>
-              ))}
-            </section>
-          </TabsContent>
-          <TabsContent value="accounts" className="mt-3 space-y-4">
-            <div className="max-w-sm">
-              <label
-                htmlFor="search-writers"
-                className="mb-1 block text-sm font-medium"
-              >
-                Find a writer
-              </label>
-              <Input
-                id="search-writers"
-                type="search"
-                placeholder="Name or email"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </div>
-            <div className="rounded-xl border bg-card">
-              <Table>
-                <TableHeader>
+      <Tabs defaultValue="activity">
+        <TabsList
+          aria-label="Writer management"
+          className="h-auto max-w-full flex-wrap justify-start"
+        >
+          <TabsTrigger value="activity">Order activity</TabsTrigger>
+          <TabsTrigger value="accounts">
+            <Users /> Writer accounts
+            {ready > 0 && <Badge variant="secondary">{ready} to review</Badge>}
+          </TabsTrigger>
+          <TabsTrigger value="tickets">Support tickets</TabsTrigger>
+          <TabsTrigger value="payouts">Payout accounts</TabsTrigger>
+          <TabsTrigger value="payments">Payment requests</TabsTrigger>
+          <TabsTrigger value="announcements">Announcements</TabsTrigger>
+        </TabsList>
+        <TabsContent value="activity" className="mt-3">
+          <StaffWriterActivity />
+        </TabsContent>
+        <TabsContent value="accounts" className="mt-3 space-y-4">
+          <label className="grid max-w-sm gap-1 text-sm font-medium">
+            Find a writer
+            <Input
+              type="search"
+              placeholder="Name, email or writer ID"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+            />
+          </label>
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              Writer accounts couldn’t load. Retrying…
+            </p>
+          )}
+          {!data && !error && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Loading writer accounts…
+            </p>
+          )}
+          {data && (
+            <section
+              className="overflow-hidden rounded-xl border bg-card"
+              aria-label="Writer accounts"
+            >
+              <Table className="min-w-[42rem]">
+                <TableHeader className="bg-muted/45">
                   <TableRow>
-                    <TableHead>Writer</TableHead>
+                    <TableHead className="pl-4">Writer</TableHead>
                     <TableHead>Account status</TableHead>
-                    <TableHead>Email</TableHead>
+                    <TableHead>Assessment</TableHead>
                     <TableHead>Action</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -250,144 +180,304 @@ export function StaffWriters() {
                     <TableRow>
                       <TableCell
                         colSpan={4}
-                        className="py-6 text-center text-muted-foreground"
+                        className="p-6 text-center text-muted-foreground"
                       >
                         No matching writer accounts.
                       </TableCell>
                     </TableRow>
                   )}
-                  {writers.map((writer) => (
-                    <TableRow key={writer.id}>
-                      <TableCell>
-                        <span className="font-medium">
-                          {writer.name}
-                          <span className="block text-xs font-normal text-muted-foreground">
-                            {writerDisplayId(writer.writerNumber)}
-                          </span>
-                        </span>
-                        <span className="block text-xs text-muted-foreground">
-                          {writer.email}
-                        </span>
-                      </TableCell>
-                      <TableCell>
-                        <Badge
-                          variant={
-                            writer.status === "blocked"
-                              ? "destructive"
-                              : "secondary"
-                          }
-                          className="capitalize"
-                        >
-                          {writer.status}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        {writer.verified
-                          ? "Confirmed"
-                          : "Awaiting confirmation"}
-                      </TableCell>
-                      <TableCell>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={
-                            writer.status !== "active" && !writer.verified
-                          }
-                          onClick={() => {
-                            setProblem("");
-                            setSelected(writer);
-                          }}
-                        >
-                          {writer.status === "active"
-                            ? "Block"
-                            : writer.status === "blocked"
-                              ? "Restore access"
-                              : "Approve account"}
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  {writers
+                    .slice(
+                      (currentPage - 1) * writersPerPage,
+                      currentPage * writersPerPage,
+                    )
+                    .map((writer) => (
+                      <TableRow key={writer.id}>
+                        <TableCell className="pl-4">
+                          <p className="font-semibold">{writer.name}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {writerDisplayId(writer.writerNumber)} ·{" "}
+                            {writer.email}
+                          </p>
+                        </TableCell>
+                        <TableCell>
+                          <Badge
+                            variant={
+                              writer.status === "blocked"
+                                ? "destructive"
+                                : "secondary"
+                            }
+                            className="capitalize"
+                          >
+                            {writer.status === "pending" &&
+                            writer.assessment === "declined"
+                              ? "Declined"
+                              : writer.status}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          {writer.status === "pending"
+                            ? writer.verified
+                              ? writerAssessmentLabels[writer.assessment]
+                              : "Awaiting email confirmation"
+                            : writer.submitted
+                              ? "Completed"
+                              : "—"}
+                          {writer.approvalEmailPending && (
+                            <p className="text-xs text-amber-800">
+                              Approval email pending
+                            </p>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          {writer.status !== "pending" || writer.submitted ? (
+                            <div className="flex flex-wrap gap-2">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={
+                                  busy ||
+                                  (!writer.verified &&
+                                    writer.status !== "active")
+                                }
+                                onClick={() => {
+                                  setProblem("");
+                                  setSelected(writer);
+                                }}
+                              >
+                                {writer.status === "active"
+                                  ? "Block"
+                                  : writer.status === "blocked"
+                                    ? "Restore access"
+                                    : "Review application"}
+                              </Button>
+                              {writer.approvalEmailPending && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  disabled={busy}
+                                  onClick={() => void change(writer, "active")}
+                                >
+                                  Retry email
+                                </Button>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
                 </TableBody>
               </Table>
-            </div>
-          </TabsContent>
-          <TabsContent value="tickets" className="mt-3">
-            <StaffWriterTickets />
-          </TabsContent>
-          <TabsContent value="payouts" className="mt-3">
-            <StaffWriterPayouts />
-          </TabsContent>
-          <TabsContent value="payments" className="mt-3">
-            <StaffWriterPaymentRequests />
-          </TabsContent>
-          <TabsContent value="announcements" className="mt-3">
-            <StaffWriterAnnouncements />
-          </TabsContent>
-        </Tabs>
-      )}
+              {pages > 1 && (
+                <nav
+                  aria-label="Writer account pages"
+                  className="flex items-center justify-end gap-2 border-t p-3"
+                >
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={currentPage === 1}
+                    onClick={() => setPage(currentPage - 1)}
+                  >
+                    Previous
+                  </Button>
+                  <span className="text-sm text-muted-foreground">
+                    Page {currentPage} of {pages}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={currentPage === pages}
+                    onClick={() => setPage(currentPage + 1)}
+                  >
+                    Next
+                  </Button>
+                </nav>
+              )}
+            </section>
+          )}
+        </TabsContent>
+        <TabsContent value="tickets" className="mt-3">
+          <StaffWriterTickets />
+        </TabsContent>
+        <TabsContent value="payouts" className="mt-3">
+          <StaffWriterPayouts />
+        </TabsContent>
+        <TabsContent value="payments" className="mt-3">
+          <StaffWriterPaymentRequests />
+        </TabsContent>
+        <TabsContent value="announcements" className="mt-3">
+          <StaffWriterAnnouncements />
+        </TabsContent>
+      </Tabs>
       <Dialog
-        open={Boolean(selected)}
+        open={selected !== null}
         onOpenChange={(open) => {
           if (!open && !busy) setSelected(null);
         }}
       >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {selected?.status === "active"
-                ? "Block writer access"
-                : "Activate writer account"}
-            </DialogTitle>
-            <DialogDescription>
-              {selected?.status === "active"
-                ? selected.name +
-                  " will lose access to WritersWave. You can release any current assignments from the order."
-                : (selected?.name ?? "This writer") +
-                  " will be able to browse open orders and apply for assignments."}
-            </DialogDescription>
-          </DialogHeader>
-          {problem && (
-            <p role="alert" className="text-sm text-destructive">
-              {problem}
-            </p>
-          )}
-          <DialogFooter>
-            <Button
-              variant="outline"
-              disabled={busy}
-              onClick={() => setSelected(null)}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant={
-                selected?.status === "active" ? "destructive" : "default"
-              }
-              disabled={busy}
-              onClick={() => void changeStatus()}
-            >
-              {busy
-                ? "Updating…"
-                : selected?.status === "active"
-                  ? "Block writer"
-                  : "Activate writer"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
+        {selected && (
+          <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>
+                {selected.status === "active"
+                  ? "Block writer access"
+                  : selected.status === "blocked"
+                    ? "Restore writer access"
+                    : "Review writer application"}
+              </DialogTitle>
+              <DialogDescription>
+                {selected.name} · {selected.email}
+              </DialogDescription>
+            </DialogHeader>
+            {selected.status === "pending" ? (
+              <ApplicationReview
+                key={selected.id}
+                writer={selected}
+                busy={busy}
+                problem={problem}
+                onClose={() => setSelected(null)}
+                onDecision={(status) => void change(selected, status)}
+              />
+            ) : (
+              <>
+                <p className="text-sm text-muted-foreground">
+                  {selected.status === "active"
+                    ? "This writer will lose access to WritersWave. Current assignments can be released from their orders."
+                    : "This writer will regain access to WritersWave."}
+                </p>
+                {problem && (
+                  <p role="alert" className="text-sm text-destructive">
+                    {problem}
+                  </p>
+                )}
+                <DialogFooter>
+                  <Button
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => setSelected(null)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    variant={
+                      selected.status === "active" ? "destructive" : "default"
+                    }
+                    disabled={busy}
+                    onClick={() =>
+                      void change(
+                        selected,
+                        selected.status === "active" ? "blocked" : "active",
+                      )
+                    }
+                  >
+                    {busy
+                      ? "Updating…"
+                      : selected.status === "active"
+                        ? "Block writer"
+                        : "Restore access"}
+                  </Button>
+                </DialogFooter>
+              </>
+            )}
+          </DialogContent>
+        )}
       </Dialog>
     </section>
   );
 }
 
-function OrderLink({ code }: { code: string }) {
+function ApplicationReview({
+  writer,
+  busy,
+  problem,
+  onClose,
+  onDecision,
+}: {
+  writer: Writer;
+  busy: boolean;
+  problem: string;
+  onClose: () => void;
+  onDecision: (status: Decision) => void;
+}) {
+  const load = useCallback(
+    () => getWriterAssessmentForStaff({ data: { writerId: writer.id } }),
+    [writer.id],
+  );
+  const { data, error, refresh } = useInboxData(load, 30_000);
+  const ready = data && !data.declined && writer.verified;
   return (
-    <Link
-      to="/admin"
-      search={{ tab: "orders", order: code }}
-      className="font-medium text-primary underline underline-offset-4"
-    >
-      {code}
-    </Link>
+    <>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          The submission couldn’t load.{" "}
+          <button type="button" className="underline" onClick={refresh}>
+            Try again
+          </button>
+        </p>
+      )}
+      {!data && !error && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading the assessment…
+        </p>
+      )}
+      {data && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 p-3 text-sm">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold">
+                Quiz {data.score}/{writerQuizLength}
+              </span>
+              <Badge variant="secondary">
+                {(data.score ?? 0) >= writerQuizPassScore
+                  ? "Passed"
+                  : "Below the pass mark"}
+              </Badge>
+            </div>
+            <LocalTime at={data.submittedAt} />
+          </div>
+          <section className="space-y-2">
+            <h3 className="font-sans text-sm font-semibold">Essay prompt</h3>
+            <p className="text-sm text-muted-foreground">{data.prompt}</p>
+          </section>
+          <section className="space-y-2">
+            <h3 className="font-sans text-sm font-semibold">Writer’s essay</h3>
+            <p className="wrap-anywhere whitespace-pre-wrap rounded-lg border bg-card p-4 text-sm leading-6">
+              {data.essay}
+            </p>
+          </section>
+          {data.declined && (
+            <p className="text-sm font-medium text-muted-foreground">
+              This application was declined.
+            </p>
+          )}
+        </div>
+      )}
+      {problem && (
+        <p role="alert" className="text-sm text-destructive">
+          {problem}
+        </p>
+      )}
+      <DialogFooter>
+        <Button variant="outline" disabled={busy} onClick={onClose}>
+          Close
+        </Button>
+        <Button
+          variant="outline"
+          className="text-destructive"
+          disabled={busy || !ready}
+          onClick={() => onDecision("declined")}
+        >
+          Decline application
+        </Button>
+        <Button disabled={busy || !ready} onClick={() => onDecision("active")}>
+          {busy ? "Saving decision…" : "Approve and welcome"}
+        </Button>
+      </DialogFooter>
+    </>
   );
 }
