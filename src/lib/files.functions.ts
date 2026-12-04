@@ -8,6 +8,7 @@ import { requireAdmin, requireCustomer, requireUser } from './identity.functions
 import { customerFileUploadToken, customerOrderFileKey, storedOrderFileSize, storeImmutableFile } from './files.server'
 import { checkOrderFile, fileKinds, fileRequiresApproval, MAX_FILE_BYTES, staffFileKinds, type FileKind } from './orders'
 import { findAccessibleOrder } from './order-records'
+import { isWriterReport } from './writers'
 
 const previewInput = z.file().refine(
   (file) => file.type === 'application/pdf' && file.size > 5 && file.size <= MAX_FILE_BYTES,
@@ -134,6 +135,7 @@ export const stageReviewedWriterFile = createServerFn({ method: 'POST' })
       .where(and(eq(writerFiles.id, data.fileId), eq(writerAssignments.orderId, order.id)))
     if (!source) throw new Error('Choose a submission from this order.')
     const file = source.file
+    if (isWriterReport(file.kind)) throw new Error('Writer reports are available to Support in Private writer submissions.')
     const [existing] = await db.select({ removedAt: orderFiles.removedAt }).from(orderFiles)
       .where(eq(orderFiles.blobKey, file.blobKey))
     if (existing?.removedAt) throw new Error('This customer copy was removed. Upload a new copy to share it again.')

@@ -1,19 +1,19 @@
 const DAY_MS = 86_400_000;
 const PORTAL_TIME_ZONE = "America/New_York";
-const MONTH_LABELS = [
-  "JAN",
-  "FEB",
-  "MAR",
-  "APR",
-  "MAY",
-  "JUN",
-  "JUL",
-  "AUG",
-  "SEP",
-  "OCT",
-  "NOV",
-  "DEC",
-];
+export const portalMonthLabels = [
+  "Jan",
+  "Feb",
+  "March",
+  "April",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sept",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
 const portalTime = new Intl.DateTimeFormat("en-US", {
   timeZone: PORTAL_TIME_ZONE,
   year: "numeric",
@@ -44,7 +44,7 @@ export function formatPortalTimestamp(at: string) {
   const parts = timeParts(at);
   if (!parts) return null;
   const { year, month, day, hour, minute } = parts;
-  const monthLabel = MONTH_LABELS[Number(month) - 1];
+  const monthLabel = portalMonthLabels[Number(month) - 1];
   return `${hour}:${minute} ${day}/${monthLabel}/${year}`;
 }
 

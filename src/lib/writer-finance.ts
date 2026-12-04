@@ -1,4 +1,4 @@
-import { formatPortalDeadlineInput } from "./portal-time";
+import { formatPortalDeadlineInput, portalMonthLabels } from "./portal-time";
 
 export const minimumWriterPayout = 10_000;
 export const payoutProcessingDays = 5;
@@ -79,15 +79,9 @@ export function writerFineCap(
   }
 }
 
-const paymentDate = new Intl.DateTimeFormat("en-US", {
-  timeZone: "UTC",
-  year: "numeric",
-  month: "short",
-  day: "numeric",
-});
-
 export function formatWriterPaymentDate(date: string) {
-  return paymentDate.format(new Date(date + "T12:00:00Z"));
+  const [year, month, day] = date.split("-").map(Number);
+  return `${portalMonthLabels[month - 1]} ${day}, ${year}`;
 }
 
 export function writerPayoutSchedule(now: Date = new Date()) {

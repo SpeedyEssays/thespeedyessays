@@ -8,6 +8,7 @@ import type { ChatTypingTarget } from '@/lib/chat.functions'
 import { checkOrderFile, formatBytes, orderFileAccept } from '@/lib/orders'
 import { useChatTyping } from '@/lib/use-chat-typing'
 import { withoutWriterGreeting, writerGreeting } from '@/lib/writers'
+import { checkWriterPrivateFile, writerChatFormats, writerFileAccept } from '@/lib/writer-private-files'
 import { MessageTime } from './local-time'
 import { RemoveFromPortal } from './remove-from-portal'
 import { StaffAvatar } from './staff-avatar'
@@ -16,6 +17,7 @@ export type ChatMessage = {
   id: number
   sender: string
   supportName: string | null
+  writerName?: string | null
   supportAvatarId?: string | null
   body: string
   at: string
@@ -51,6 +53,7 @@ export function ChatThread({
   replyNotice,
   typingTarget,
   canAttach = false,
+  writerAttachments = false,
   writerConversation = false,
 }: {
   load?: () => Promise<ChatMessage[]>
@@ -68,6 +71,7 @@ export function ChatThread({
   replyNotice?: string
   typingTarget?: ChatTypingTarget
   canAttach?: boolean
+  writerAttachments?: boolean
   writerConversation?: boolean
 }) {
   const supportSender = writerConversation ? 'staff' : 'support'
@@ -211,8 +215,9 @@ export function ChatThread({
           {messages?.map((message) => {
             const ownMessage = message.sender === ownSender
             const fromSupport = message.sender === 'agent' || message.sender === supportSender
+            const namedWriter = writerConversation && message.sender === 'writer' ? message.writerName : null
             const label = message.fileUploaded ? 'File upload' : fromSupport
-              ? supportSenderLabel(message.supportName) : ownMessage ? ownLabel : (senderLabels?.[message.sender] ?? otherLabel)
+              ? supportSenderLabel(message.supportName) : namedWriter || (ownMessage ? ownLabel : (senderLabels?.[message.sender] ?? otherLabel))
             return (
               <li
                 key={message.id}
@@ -233,9 +238,9 @@ export function ChatThread({
                     Forwarded by Ava{composingAsSupport && message.avaTopic ? ` · ${message.avaTopic}` : ''}
                   </p>
                 )}
-                <p className="wrap-anywhere whitespace-pre-wrap text-sm leading-relaxed">
+                {message.body && <p className="wrap-anywhere whitespace-pre-wrap text-sm leading-relaxed">
                   {fromSupport ? withoutGreeting(message.body) : message.body}
-                </p>
+                </p>}
                 {message.attachment && (
                   <a href={message.attachment.href} className="mt-2 flex w-fit max-w-full items-center gap-2 rounded-md border bg-card px-2.5 py-1.5 text-sm text-primary hover:underline dark:text-foreground" download>
                     <Paperclip className="size-3.5 shrink-0" aria-hidden="true" />
@@ -335,13 +340,13 @@ export function ChatThread({
             </Button>
             {canAttach && (
               <>
-                <input ref={fileInput} type="file" aria-label="Chat attachment" className="hidden" accept={orderFileAccept}
+                <input ref={fileInput} type="file" aria-label="Chat attachment" className="hidden" accept={writerAttachments ? writerFileAccept(writerChatFormats) : orderFileAccept}
                   onChange={(event) => {
                     const file = event.target.files?.[0]
                     event.target.value = ''
                     if (!file) return
-                    if (!checkOrderFile(file)) {
-                      setAttachmentError('Choose a supported file up to 4 MB.')
+                    if (!(writerAttachments ? checkWriterPrivateFile(file, writerChatFormats) : checkOrderFile(file))) {
+                      setAttachmentError(writerAttachments ? 'Choose a supported file up to 20 MB.' : 'Choose a supported file up to 4 MB.')
                       return
                     }
                     setAttachmentError('')
@@ -350,7 +355,7 @@ export function ChatThread({
                 <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => fileInput.current?.click()}>
                   <Paperclip /> Attach file
                 </Button>
-                <span className="text-xs text-muted-foreground">Up to 4 MB</span>
+                <span className="text-xs text-muted-foreground">{writerAttachments ? 'Up to 20 MB' : 'Up to 4 MB'}</span>
               </>
             )}
           </div>

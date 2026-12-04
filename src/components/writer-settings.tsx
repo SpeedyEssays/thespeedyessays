@@ -15,6 +15,7 @@ import {
 import { toast } from "sonner";
 import { LocalTime } from "@/components/local-time";
 import { WriterVerificationCenter } from "@/components/writer-verification-center";
+import { ApprovedWriterApplicationDocuments } from "@/components/writer-application-documents";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -468,6 +469,7 @@ export function WriterProfile({
           </Button>
         </form>
       </div>
+      <ApprovedWriterApplicationDocuments />
       <WriterVerificationCenter />
     </section>
   );

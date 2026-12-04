@@ -168,6 +168,49 @@ const staffReply = {
   at: "2026-11-21T14:06:00.000Z",
 };
 
+it("identifies the writer in Support chat and limits attachments to 20 MB", async () => {
+  const message = {
+    id: 28,
+    sender: "writer",
+    writerName: "Morgan Lee",
+    body: "Attached the relevant screenshot.",
+    at: "2026-12-03T04:00:00.000Z",
+  };
+  const load = vi.fn().mockResolvedValue([message]);
+  const send = vi.fn().mockResolvedValue(undefined);
+  const props = {
+    load,
+    send,
+    ownSender: "writer",
+    otherLabel: "Support",
+    emptyText: "No messages",
+  };
+  const { rerender } = render(
+    <ChatThread {...props} writerConversation canAttach writerAttachments />,
+  );
+  expect(await screen.findByText("Morgan Lee")).toBeVisible();
+  const picker = screen.getByLabelText("Chat attachment");
+  const limit = 20 * 1024 * 1024;
+  fireEvent.change(picker, {
+    target: { files: [new File([new Uint8Array(limit + 1)], "large.pdf")] },
+  });
+  expect(screen.getByRole("alert")).toHaveTextContent("up to 20 MB");
+  const evidence = new File([new Uint8Array(limit)], "evidence.png");
+  fireEvent.change(picker, { target: { files: [evidence] } });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() =>
+    expect(send).toHaveBeenCalledExactlyOnceWith("", {
+      file: evidence,
+      id: expect.any(String),
+    }),
+  );
+
+  rerender(<ChatThread {...props} otherLabel="Customer" />);
+  expect(screen.getByText("You")).toBeVisible();
+  expect(screen.queryByText("Morgan Lee")).toBeNull();
+  expect(screen.queryByLabelText("Chat attachment")).toBeNull();
+});
+
 it("shows a file upload notice to both sides and removes only the staff reply", async () => {
   const load = vi.fn().mockResolvedValue([fileNotice, staffReply]);
   const removeReply = vi.fn(async () => {
@@ -263,9 +306,9 @@ it.each(["client", "support"])(
       const questionTime = question.closest("li")?.querySelector("time");
       const replyTime = reply.closest("li")?.querySelector("time");
       expect(questionTime).toHaveAttribute("datetime", rows[0].at);
-      expect(questionTime?.textContent).toBe("12:21 28/NOV/2026");
+      expect(questionTime?.textContent).toBe("12:21 28/Nov/2026");
       expect(replyTime).toHaveAttribute("datetime", rows[1].at);
-      expect(replyTime?.textContent).toBe("13 hours ago · 23:21 28/NOV/2026");
+      expect(replyTime?.textContent).toBe("13 hours ago · 23:21 28/Nov/2026");
       expect(screen.getByText("Marvin Support:")).toBeInTheDocument();
       expect(reply.closest("li")).toHaveTextContent(
         "Dear Customer,Staff reply",

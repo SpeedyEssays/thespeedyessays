@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { hasRequiredWriterDocuments } from "./writer-application";
 import {
   writerAssessmentStage,
   writerEssayWordCount,
@@ -15,8 +16,25 @@ const assessment = {
   quizSubmittedAt: null,
   essayStartedAt: null,
   essaySubmittedAt: null,
+  documentsSubmittedAt: null,
   declinedAt: null,
 };
+
+it("requires an identity document, a qualification and the three requested sample styles", () => {
+  const base = ["identity", "qualification", "apa", "mla"] as const;
+  expect(hasRequiredWriterDocuments(base)).toBe(false);
+  expect(hasRequiredWriterDocuments([...base, "chicago"])).toBe(true);
+  expect(hasRequiredWriterDocuments([...base, "harvard"])).toBe(true);
+  expect(
+    hasRequiredWriterDocuments([
+      "identity",
+      "qualification",
+      "apa",
+      "chicago",
+      "harvard",
+    ]),
+  ).toBe(false);
+});
 
 it("provides 20 four-choice questions without returning the answer key", () => {
   const questions = writerQuizQuestions();
@@ -51,11 +69,12 @@ it("allows an on-time quiz to lead to an essay with a separate thirty-minute cut
   expect(writerAssessmentStage(writing, new Date("2026-12-03T10:50:00Z"))).toBe(
     "essay-closed",
   );
+  const essaySubmittedAt = new Date("2026-12-03T10:49:50Z");
+  const now = new Date("2026-12-04T10:00:00Z");
+  const submitted = { ...writing, essaySubmittedAt };
+  expect(writerAssessmentStage(submitted, now)).toBe("documents");
   expect(
-    writerAssessmentStage(
-      { ...writing, essaySubmittedAt: new Date("2026-12-03T10:49:50Z") },
-      new Date("2026-12-04T10:00:00Z"),
-    ),
+    writerAssessmentStage({ ...submitted, documentsSubmittedAt: now }, now),
   ).toBe("review");
 });
 

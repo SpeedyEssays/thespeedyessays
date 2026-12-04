@@ -9,7 +9,10 @@ import {
   withOfferCampaignBinding,
   type OfferCampaignBinding,
 } from "./lib/offer-campaign.server";
-import { deliverWriterDecisionEmails } from "./lib/writer-decision-email.server";
+import {
+  deliverWriterDecisionEmails,
+  withWriterDecisionScheduler,
+} from "./lib/writer-decision-email.server";
 import {
   withWriterMailRuntime,
   type WriterMailEnvironment,
@@ -28,7 +31,11 @@ export default {
   async scheduled(_event: unknown, env: Environment) {
     await withWriterMailRuntime(env, () => deliverWriterDecisionEmails());
   },
-  fetch(request: Request, env: Environment) {
+  fetch(
+    request: Request,
+    env: Environment,
+    execution?: { waitUntil(promise: Promise<unknown>): void },
+  ) {
     const writerRedirect = writerSiteRedirect(request, env.WRITERSWAVE_ORIGIN);
     if (writerRedirect) return writerRedirect;
     return withWriterMailRuntime(env, async () => {
@@ -40,8 +47,19 @@ export default {
             ((id, messages) => queueAccountEmails(id, messages, delivery)),
         );
       }
-      return withOfferCampaignBinding(env.OFFER_CAMPAIGN_DELIVERY, () =>
-        withAuthEmailBinding(env.AUTH_EMAIL_DELIVERY, () => app.fetch(request)),
+      return withWriterDecisionScheduler(
+        execution
+          ? (send) =>
+              execution.waitUntil(
+                withWriterMailRuntime(env, send).catch(() => undefined),
+              )
+          : undefined,
+        () =>
+          withOfferCampaignBinding(env.OFFER_CAMPAIGN_DELIVERY, () =>
+            withAuthEmailBinding(env.AUTH_EMAIL_DELIVERY, () =>
+              app.fetch(request),
+            ),
+          ),
       );
     });
   },

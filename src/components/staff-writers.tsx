@@ -1,5 +1,5 @@
-import { useCallback, useState } from "react";
-import { ArrowUpRight, Users } from "lucide-react";
+import { useCallback, useState, type FormEvent } from "react";
+import { ArrowUpRight, MessageSquare, Pencil, Users } from "lucide-react";
 import { toast } from "sonner";
 import { StaffWriterVerificationDialog } from "@/components/staff-writer-verification";
 import { StaffWriterGmail } from "@/components/staff-writer-gmail";
@@ -10,6 +10,7 @@ import {
 } from "@/components/staff-writer-services";
 import { StaffWriterPaymentRequests } from "@/components/staff-writer-finance";
 import { StaffWriterTickets } from "@/components/writer-support";
+import { WriterApplicationDocumentList } from "@/components/writer-application-documents";
 import { LocalTime } from "@/components/local-time";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,10 +35,12 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   changeWriterStatus,
+  editStaffWriterProfile,
   listStaffWriters,
   retryWriterDecisionEmail,
 } from "@/lib/staff-writer-accounts.functions";
 import { getWriterAssessmentForStaff } from "@/lib/writer-assessment.functions";
+import { openStaffWriterManagerChat } from "@/lib/writer-services.functions";
 import {
   writerAssessmentLabels,
   writerQuizLength,
@@ -97,6 +100,10 @@ export function StaffWriters({ canManageStaff }: { canManageStaff: boolean }) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Writer | null>(null);
+  const [editing, setEditing] = useState<Writer | null>(null);
+  const [archive, setArchive] = useState<Writer | null>(null);
+  const [tab, setTab] = useState("activity");
+  const [managerThreadId, setManagerThreadId] = useState<string>();
   const [verificationDialog, setVerificationDialog] = useState<{
     writer: Writer;
     mode: "request" | "review";
@@ -146,7 +153,11 @@ export function StaffWriters({ canManageStaff }: { canManageStaff: boolean }) {
             : writer.status === "pending"
               ? "Writer approved."
               : "Writer access restored.";
-      if (result.decisionEmail && result.decisionEmail !== "queued") {
+      if (
+        result.decisionEmail &&
+        result.decisionEmail !== "queued" &&
+        result.decisionEmail !== "sent"
+      ) {
         toast.warning(saved, {
           description: writerDecisionEmailIssue(result.decisionEmail),
         });
@@ -157,7 +168,9 @@ export function StaffWriters({ canManageStaff }: { canManageStaff: boolean }) {
               ? status === "blocked"
                 ? "The block notice is queued for automatic delivery."
                 : "The decision email is queued for automatic delivery."
-              : undefined,
+              : result.decisionEmail === "sent"
+                ? "Gmail accepted the decision email."
+                : undefined,
         });
       }
     } catch (failure) {
@@ -168,6 +181,25 @@ export function StaffWriters({ canManageStaff }: { canManageStaff: boolean }) {
           : "Could not update this writer.";
       if (selected) setProblem(message);
       else toast.error(message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function messageWriter(writer: Writer) {
+    setBusy(true);
+    try {
+      const { id } = await openStaffWriterManagerChat({
+        data: { writerId: writer.id },
+      });
+      setManagerThreadId(id);
+      setTab("tickets");
+    } catch (failure) {
+      toast.error(
+        failure instanceof Error
+          ? failure.message
+          : "Couldn’t open the Writer Manager chat.",
+      );
     } finally {
       setBusy(false);
     }
@@ -207,7 +239,7 @@ export function StaffWriters({ canManageStaff }: { canManageStaff: boolean }) {
           </a>
         </Button>
       </div>
-      <Tabs defaultValue="activity">
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList
           aria-label="Writer management"
           className="h-auto max-w-full flex-wrap justify-start"
@@ -336,9 +368,42 @@ export function StaffWriters({ canManageStaff }: { canManageStaff: boolean }) {
                           <DecisionEmailStatus email={writer.decisionEmail} />
                         </TableCell>
                         <TableCell>
-                          {writer.status !== "pending" || writer.submitted ? (
-                            <div className="flex flex-wrap gap-2">
-                              {writer.status !== "restricted" && (
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={busy}
+                              onClick={() => setEditing(writer)}
+                            >
+                              <Pencil aria-hidden="true" /> Edit profile
+                            </Button>
+                            {writer.status === "active" && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={busy}
+                                onClick={() => void messageWriter(writer)}
+                              >
+                                <MessageSquare aria-hidden="true" /> Message
+                                writer
+                              </Button>
+                            )}
+                            {writer.documentsSubmitted &&
+                              writer.status !== "pending" && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => setArchive(writer)}
+                                >
+                                  View application
+                                </Button>
+                              )}
+                            {writer.status !== "restricted" &&
+                              (writer.status !== "pending" ||
+                                writer.submitted) && (
                                 <Button
                                   type="button"
                                   size="sm"
@@ -362,58 +427,55 @@ export function StaffWriters({ canManageStaff }: { canManageStaff: boolean }) {
                                       : "Review application"}
                                 </Button>
                               )}
-                              {writer.status === "active" && (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    setVerificationDialog({
-                                      writer,
-                                      mode: "request",
-                                    })
-                                  }
-                                >
-                                  Request verification
-                                </Button>
-                              )}
-                              {(writer.verificationStatus ||
-                                writer.status === "restricted") && (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant={
-                                    writer.status === "restricted"
-                                      ? "default"
-                                      : "outline"
-                                  }
-                                  disabled={busy}
-                                  onClick={() =>
-                                    setVerificationDialog({
-                                      writer,
-                                      mode: "review",
-                                    })
-                                  }
-                                >
-                                  Verification Center
-                                </Button>
-                              )}
-                              {writer.decisionEmail?.state === "queued" && (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="ghost"
-                                  disabled={busy}
-                                  onClick={() => void retryEmail(writer)}
-                                >
-                                  Retry email
-                                </Button>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-muted-foreground">—</span>
-                          )}
+                            {writer.status === "active" && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={busy}
+                                onClick={() =>
+                                  setVerificationDialog({
+                                    writer,
+                                    mode: "request",
+                                  })
+                                }
+                              >
+                                Request verification
+                              </Button>
+                            )}
+                            {(writer.verificationStatus ||
+                              writer.status === "restricted") && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant={
+                                  writer.status === "restricted"
+                                    ? "default"
+                                    : "outline"
+                                }
+                                disabled={busy}
+                                onClick={() =>
+                                  setVerificationDialog({
+                                    writer,
+                                    mode: "review",
+                                  })
+                                }
+                              >
+                                Verification Center
+                              </Button>
+                            )}
+                            {writer.decisionEmail?.state === "queued" && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                disabled={busy}
+                                onClick={() => void retryEmail(writer)}
+                              >
+                                Retry email
+                              </Button>
+                            )}
+                          </div>
                         </TableCell>
                       </TableRow>
                     ))}
@@ -449,7 +511,10 @@ export function StaffWriters({ canManageStaff }: { canManageStaff: boolean }) {
           )}
         </TabsContent>
         <TabsContent value="tickets" className="mt-3">
-          <StaffWriterTickets />
+          <StaffWriterTickets
+            key={managerThreadId ?? "tickets"}
+            initialTicketId={managerThreadId}
+          />
         </TabsContent>
         <TabsContent value="payouts" className="mt-3">
           <StaffWriterPayouts />
@@ -461,6 +526,37 @@ export function StaffWriters({ canManageStaff }: { canManageStaff: boolean }) {
           <StaffWriterAnnouncements />
         </TabsContent>
       </Tabs>
+      {editing && (
+        <WriterProfileEditor
+          writer={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            refresh();
+          }}
+        />
+      )}
+      <Dialog
+        open={archive !== null}
+        onOpenChange={(open) => {
+          if (!open) setArchive(null);
+        }}
+      >
+        {archive && (
+          <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>Writer application</DialogTitle>
+              <DialogDescription>{archive.name}</DialogDescription>
+            </DialogHeader>
+            <ApplicationReview
+              writer={archive}
+              busy={false}
+              problem=""
+              onClose={() => setArchive(null)}
+            />
+          </DialogContent>
+        )}
+      </Dialog>
       {verificationDialog && (
         <StaffWriterVerificationDialog
           key={verificationDialog.writer.id + ":" + verificationDialog.mode}
@@ -604,14 +700,14 @@ function ApplicationReview({
   busy: boolean;
   problem: string;
   onClose: () => void;
-  onDecision: (status: Decision) => void;
+  onDecision?: (status: Decision) => void;
 }) {
   const load = useCallback(
     () => getWriterAssessmentForStaff({ data: { writerId: writer.id } }),
     [writer.id],
   );
   const { data, error, refresh } = useInboxData(load, 30_000);
-  const ready = data && !data.declined && writer.verified;
+  const ready = data?.documentsSubmitted && !data.declined && writer.verified;
   return (
     <>
       {error && (
@@ -652,6 +748,30 @@ function ApplicationReview({
               {data.essay}
             </p>
           </section>
+          <section className="space-y-2">
+            <h3 className="font-sans text-sm font-semibold">
+              Application documents
+            </h3>
+            {data.documentsSubmitted ? (
+              <>
+                {onDecision && !data.declined && (
+                  <p className="text-sm text-muted-foreground">
+                    Check that the ID is valid, the qualification is readable,
+                    and each sample uses the stated citation style before
+                    approving.
+                  </p>
+                )}
+                <WriterApplicationDocumentList
+                  documents={data.documents}
+                  approved={writer.status === "active"}
+                />
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Waiting for the writer to submit their documents and samples.
+              </p>
+            )}
+          </section>
           {data.declined && (
             <p className="text-sm font-medium text-muted-foreground">
               This application was declined.
@@ -668,18 +788,123 @@ function ApplicationReview({
         <Button variant="outline" disabled={busy} onClick={onClose}>
           Close
         </Button>
-        <Button
-          variant="outline"
-          className="text-destructive"
-          disabled={busy || !ready}
-          onClick={() => onDecision("declined")}
-        >
-          Decline application
-        </Button>
-        <Button disabled={busy || !ready} onClick={() => onDecision("active")}>
-          {busy ? "Saving decision…" : "Approve and welcome"}
-        </Button>
+        {onDecision && (
+          <>
+            <Button
+              variant="outline"
+              className="text-destructive"
+              disabled={busy || !ready}
+              onClick={() => onDecision("declined")}
+            >
+              Decline application
+            </Button>
+            <Button
+              disabled={busy || !ready}
+              onClick={() => onDecision("active")}
+            >
+              {busy ? "Saving decision…" : "Approve and welcome"}
+            </Button>
+          </>
+        )}
       </DialogFooter>
     </>
+  );
+}
+
+function WriterProfileEditor({
+  writer,
+  onClose,
+  onSaved,
+}: {
+  writer: Writer;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState("");
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    setSaving(true);
+    setProblem("");
+    try {
+      await editStaffWriterProfile({
+        data: {
+          writerId: writer.id,
+          name: String(fields.get("name")),
+          phone: String(fields.get("phone") ?? ""),
+        },
+      });
+      toast.success("Writer profile saved.");
+      onSaved();
+    } catch (failure) {
+      setProblem(
+        failure instanceof Error
+          ? failure.message
+          : "Couldn’t save this profile.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !saving) onClose();
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Edit writer profile</DialogTitle>
+          <DialogDescription>
+            {writerDisplayId(writer.writerNumber)} · {writer.email}
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={save} className="space-y-4">
+          <label className="grid gap-1.5 text-sm font-semibold">
+            Writer name
+            <Input
+              name="name"
+              defaultValue={writer.name}
+              maxLength={100}
+              required
+              disabled={saving}
+            />
+          </label>
+          <label className="grid gap-1.5 text-sm font-semibold">
+            Phone number
+            <Input
+              name="phone"
+              type="tel"
+              defaultValue={writer.phone ?? ""}
+              maxLength={40}
+              disabled={saving}
+            />
+            <span className="text-xs font-normal text-muted-foreground">
+              Include the international country code.
+            </span>
+          </label>
+          {problem && (
+            <p role="alert" className="text-sm text-destructive">
+              {problem}
+            </p>
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={saving}
+              onClick={onClose}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? "Saving…" : "Save profile"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

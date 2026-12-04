@@ -11,6 +11,8 @@ import {
   sendWriterMessage,
 } from "@/lib/writers.functions";
 import { useInboxData } from "@/lib/use-inbox-data";
+import type { ChatAttachmentDraft } from "@/lib/chat-message";
+import { uploadWriterChatAttachment } from "@/lib/writer-file-upload";
 import type { WriterChannel } from "@/lib/writers";
 
 export function WriterChat({
@@ -32,10 +34,17 @@ export function WriterChat({
     () => getWriterThread({ data: { assignmentId, channel } }),
     [assignmentId, channel],
   );
+  const canAttach = sender === "writer" && channel === "team" && writable;
   const send = useCallback(
-    (body: string) =>
-      sendWriterMessage({ data: { assignmentId, channel, body } }),
-    [assignmentId, channel],
+    async (body: string, draft?: ChatAttachmentDraft) => {
+      const attachment = canAttach
+        ? await uploadWriterChatAttachment(draft)
+        : undefined;
+      return sendWriterMessage({
+        data: { assignmentId, channel, body, attachment },
+      });
+    },
+    [assignmentId, channel, canAttach],
   );
   const markRead = useCallback(
     (through: number) =>
@@ -50,6 +59,8 @@ export function WriterChat({
       load={load}
       send={send}
       ownSender={sender}
+      canAttach={canAttach}
+      writerAttachments={canAttach}
       writerConversation={channel === "team"}
       removeReply={
         sender === "staff" && channel === "team"

@@ -23,6 +23,7 @@ import type { NotificationKind } from '../src/lib/portal-notifications'
 import type { OrderRequestKind, OrderRequestStatus } from '../src/lib/order-requests'
 import type { WalletEntryKind } from '../src/lib/wallet'
 import type { WriterFinanceKind, WriterPayoutStatus } from '../src/lib/writer-finance'
+import type { WriterApplicationKind, WriterIdentityKind } from '../src/lib/writer-application'
 import type { WriterVerificationEvidenceKind, WriterVerificationReason, WriterVerificationStatus } from '../src/lib/writer-verification'
 import type { WriterChannel, WriterDecision, WriterFileKind, WriterPayoutMethod, WriterRejectionReason, WriterStatus, WriterTicketCategory } from '../src/lib/writers'
 
@@ -474,6 +475,7 @@ export const writerAssessments = pgTable.withRLS('writer_assessments', {
   essayStartedAt: timestamp('essay_started_at', { withTimezone: true }),
   essay: text(),
   essaySubmittedAt: timestamp('essay_submitted_at', { withTimezone: true }),
+  documentsSubmittedAt: timestamp('documents_submitted_at', { withTimezone: true }),
   declinedAt: timestamp('declined_at', { withTimezone: true }),
   approvalEmailQueuedAt: timestamp('approval_email_queued_at', { withTimezone: true }),
   decisionEmailSentAt: timestamp('decision_email_sent_at', { withTimezone: true }),
@@ -506,6 +508,17 @@ export const writerAssessments = pgTable.withRLS('writer_assessments', {
     (${t.declinedAt} is null or ${t.essaySubmittedAt} is not null)
     and (${t.approvalEmailQueuedAt} is null or (${t.essaySubmittedAt} is not null and ${t.declinedAt} is null))
   `),
+])
+
+export const writerApplicationDocuments = pgTable.withRLS('writer_application_documents', {
+  id: uuid().primaryKey(),
+  writerId: text('writer_id').notNull().references(() => writerAssessments.writerId, { onDelete: 'cascade' }),
+  kind: text().$type<WriterApplicationKind>().notNull(),
+  identityKind: text('identity_kind').$type<WriterIdentityKind>(),
+  name: text().notNull(),
+  size: integer().notNull(),
+}, (t) => [
+  uniqueIndex('writer_application_documents_writer_kind').on(t.writerId, t.kind),
 ])
 
 export const writerApplications = pgTable.withRLS('writer_applications', {
@@ -547,7 +560,7 @@ export const writerFiles = pgTable.withRLS('writer_files', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   index('writer_files_assignment_idx').on(t.assignmentId, t.createdAt.desc()),
-  check('writer_files_kind_valid', sql`${t.kind} in ('draft','final','material')`),
+  check('writer_files_kind_valid', sql`${t.kind} in ('draft','final','material','inspection','originality')`),
   check('writer_files_size_valid', sql`${t.size} > 0`),
 ])
 
@@ -592,6 +605,9 @@ export const writerMessages = pgTable.withRLS('writer_messages', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   readAt: timestamp('read_at', { withTimezone: true }),
   supportName: text('support_name'),
+  attachmentId: uuid('attachment_id').unique(),
+  attachmentName: text('attachment_name'),
+  attachmentSize: integer('attachment_size'),
   removedAt: timestamp('removed_at', { withTimezone: true }),
   removedBy: text('removed_by'),
   replyRequired: boolean('reply_required').notNull().default(false),
@@ -637,7 +653,8 @@ export const writerSupportTickets = pgTable.withRLS('writer_support_tickets', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
-  check('writer_support_tickets_category_check', sql`${t.category} in ('payout','order','account','other','application-review','account-verification')`),
+  check('writer_support_tickets_category_check', sql`${t.category} in ('payout','order','account','other','application-review','account-verification','writer-manager')`),
+  uniqueIndex('writer_support_manager_one_thread').on(t.writerId).where(sql`${t.category} = 'writer-manager'`),
 ])
 
 export const writerTicketMessages = pgTable.withRLS('writer_ticket_messages', {
@@ -646,6 +663,9 @@ export const writerTicketMessages = pgTable.withRLS('writer_ticket_messages', {
   sender: text().$type<'writer' | 'staff'>().notNull(),
   body: text().notNull(),
   supportName: text('support_name'),
+  attachmentId: uuid('attachment_id').unique(),
+  attachmentName: text('attachment_name'),
+  attachmentSize: integer('attachment_size'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   readAt: timestamp('read_at', { withTimezone: true }),
   removedAt: timestamp('removed_at', { withTimezone: true }),

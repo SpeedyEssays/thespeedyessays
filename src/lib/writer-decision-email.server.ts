@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { sql } from "drizzle-orm";
 import { getDb } from "../../db";
 import { sendGmail } from "./gmail-sender.server";
@@ -20,6 +21,8 @@ type Connection = Awaited<ReturnType<typeof getWriterGmailConnection>>;
 
 const leaseMs = 2 * 60_000;
 const batchSize = 3;
+type DecisionScheduler = (send: () => Promise<unknown>) => void;
+const decisionScheduler = new AsyncLocalStorage<DecisionScheduler>();
 const rejectedBeforeSend = new Set<GmailResult>([
   "access-denied",
   "deployment-access",
@@ -158,4 +161,28 @@ export async function deliverWriterDecisionEmails(
   const connection = await getWriterGmailConnection();
   if (!writerId) await sendDecisionBatch(connection, undefined, true);
   return sendDecisionBatch(connection, writerId, blocked);
+}
+
+export function withWriterDecisionScheduler<T>(
+  scheduler: DecisionScheduler | undefined,
+  run: () => T,
+) {
+  return scheduler ? decisionScheduler.run(scheduler, run) : run();
+}
+
+export async function dispatchWriterDecisionEmail(
+  writerId: string,
+  blocked = false,
+) {
+  const send = () =>
+    deliverWriterDecisionEmails(writerId, blocked).catch(
+      () => "waiting" as const,
+    );
+  const schedule = decisionScheduler.getStore();
+  if (schedule) {
+    schedule(send);
+    return "queued" as const;
+  }
+  const result = await send();
+  return result === "waiting" ? ("queued" as const) : result;
 }

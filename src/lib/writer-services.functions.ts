@@ -10,7 +10,11 @@ import {
   writerSupportTickets,
   writerTicketMessages,
 } from "../../db/schema";
-import { messageBody } from "./chat-message";
+import { writerChatFields } from "./writer-private-files";
+import {
+  writerChatAttachmentValues,
+  writerChatAttachmentView,
+} from "./writer-private-files.server";
 import { writerAccountBlocked } from "./portal-access";
 import {
   requireAdmin,
@@ -275,6 +279,41 @@ const ticketView = {
   updatedAt: writerSupportTickets.updatedAt,
 };
 
+async function openManagerThread(db: WriterDb, writerId: string) {
+  await ensureActiveWriter(db, writerId, true);
+  await db
+    .insert(writerSupportTickets)
+    .values({
+      writerId,
+      category: "writer-manager",
+      subject: "Writer Manager",
+    })
+    .onConflictDoNothing();
+  const [ticket] = await db
+    .select({ id: writerSupportTickets.id })
+    .from(writerSupportTickets)
+    .where(
+      and(
+        eq(writerSupportTickets.writerId, writerId),
+        eq(writerSupportTickets.category, "writer-manager"),
+      ),
+    );
+  return { id: ticket.id };
+}
+
+export const openMyWriterManagerChat = createServerFn({ method: "POST" })
+  .middleware([requireWriter])
+  .handler(({ context }) =>
+    getDb().transaction((tx) => openManagerThread(tx, context.user.id)),
+  );
+
+export const openStaffWriterManagerChat = createServerFn({ method: "POST" })
+  .middleware([requireAdmin])
+  .validator(z.object({ writerId: z.uuid() }))
+  .handler(({ data }) =>
+    getDb().transaction((tx) => openManagerThread(tx, data.writerId)),
+  );
+
 function ticketUnread(db: WriterDb, other: "staff" | "writer") {
   return db
     .select({
@@ -408,15 +447,21 @@ export const listWriterTicketsForStaff = createServerFn({ method: "GET" })
 export const createWriterTicket = createServerFn({ method: "POST" })
   .middleware([requireWriterAccount])
   .validator(
-    z.object({
-      category: z.enum(writerTicketCategories),
-      subject: z.string().trim().min(1).max(100),
-      body: messageBody,
-    }),
+    writerChatFields
+      .extend({
+        category: z.enum(writerTicketCategories),
+        subject: z.string().trim().min(1).max(100),
+      })
+      .refine(
+        ({ body, attachment }) => Boolean(body || attachment),
+        "Write a message or attach a file.",
+      ),
   )
   .handler(({ data, context }) =>
     getDb().transaction(async (tx) => {
       const scope = await writerTicketScope(tx, context.user.id, true);
+      if (data.category === "writer-manager")
+        throw new Error("Open Writer Manager from the chat menu.");
       if (scope === "account-verification" && data.category !== scope)
         throw new Error(
           "Choose Account verification for questions about this request.",
@@ -431,6 +476,27 @@ export const createWriterTicket = createServerFn({ method: "POST" })
           data.category === "account-verification")
       )
         throw new Error("Choose a category for your support request.");
+      if (data.attachment) {
+        const [existing] = await tx
+          .select({ id: writerSupportTickets.id })
+          .from(writerTicketMessages)
+          .innerJoin(
+            writerSupportTickets,
+            eq(writerSupportTickets.id, writerTicketMessages.ticketId),
+          )
+          .where(
+            and(
+              eq(writerTicketMessages.attachmentId, data.attachment.id),
+              eq(writerSupportTickets.writerId, context.user.id),
+            ),
+          );
+        if (existing) return existing;
+      }
+      const attachment = await writerChatAttachmentValues(
+        tx,
+        context.user.id,
+        data.attachment,
+      );
       const [ticket] = await tx
         .insert(writerSupportTickets)
         .values({
@@ -439,9 +505,12 @@ export const createWriterTicket = createServerFn({ method: "POST" })
           subject: data.subject,
         })
         .returning();
-      await tx
-        .insert(writerTicketMessages)
-        .values({ ticketId: ticket.id, sender: "writer", body: data.body });
+      await tx.insert(writerTicketMessages).values({
+        ticketId: ticket.id,
+        sender: "writer",
+        body: data.body,
+        ...attachment,
+      });
       return { id: ticket.id };
     }),
   );
@@ -453,8 +522,19 @@ export const getWriterTicketThread = createServerFn({ method: "GET" })
     const db = getDb();
     await ticketAccess(db, context.user, data.id);
     const messages = await db
-      .select()
+      .select({
+        message: writerTicketMessages,
+        writerName: writerProfiles.name,
+      })
       .from(writerTicketMessages)
+      .innerJoin(
+        writerSupportTickets,
+        eq(writerSupportTickets.id, writerTicketMessages.ticketId),
+      )
+      .innerJoin(
+        writerProfiles,
+        eq(writerProfiles.userId, writerSupportTickets.writerId),
+      )
       .where(
         and(
           eq(writerTicketMessages.ticketId, data.id),
@@ -463,10 +543,12 @@ export const getWriterTicketThread = createServerFn({ method: "GET" })
       )
       .orderBy(desc(writerTicketMessages.id))
       .limit(200);
-    return messages.reverse().map((item) => ({
+    return messages.reverse().map(({ message: item, writerName }) => ({
       id: item.id,
       sender: item.sender,
       supportName: item.supportName,
+      writerName: item.sender === "writer" ? writerName : null,
+      attachment: writerChatAttachmentView("ticket", item),
       body: item.body,
       at: item.createdAt.toISOString(),
       readAt: item.readAt?.toISOString() ?? null,
@@ -475,7 +557,14 @@ export const getWriterTicketThread = createServerFn({ method: "GET" })
 
 export const sendWriterTicketReply = createServerFn({ method: "POST" })
   .middleware([requirePortalSession])
-  .validator(ticketInput.extend({ body: messageBody }))
+  .validator(
+    ticketInput
+      .extend(writerChatFields.shape)
+      .refine(
+        ({ body, attachment }) => Boolean(body || attachment),
+        "Write a message or attach a file.",
+      ),
+  )
   .handler(({ data, context }) =>
     getDb().transaction(async (tx) => {
       const { ticket, sender } = await ticketAccess(
@@ -486,6 +575,13 @@ export const sendWriterTicketReply = createServerFn({ method: "POST" })
       );
       if (ticket.status !== "open")
         throw new Error("This ticket has been resolved.");
+      if (data.attachment && sender !== "writer")
+        throw new Error("Only writers can attach files in this conversation.");
+      const attachment = await writerChatAttachmentValues(
+        tx,
+        context.user.id,
+        data.attachment,
+      );
       const supportName =
         sender === "staff"
           ? supportNameInput.safeParse(
@@ -494,12 +590,33 @@ export const sendWriterTicketReply = createServerFn({ method: "POST" })
           : undefined;
       if (supportName && !supportName.success)
         throw new Error(supportNameRequired);
-      await tx.insert(writerTicketMessages).values({
-        ticketId: data.id,
-        sender,
-        supportName: supportName?.data,
-        body: sender === "staff" ? greetWriter(data.body) : data.body,
-      });
+      const [message] = await tx
+        .insert(writerTicketMessages)
+        .values({
+          ticketId: data.id,
+          sender,
+          supportName: supportName?.data,
+          body: sender === "staff" ? greetWriter(data.body) : data.body,
+          ...attachment,
+        })
+        .onConflictDoNothing({ target: writerTicketMessages.attachmentId })
+        .returning();
+      if (!message && data.attachment) {
+        const [existing] = await tx
+          .select({ id: writerTicketMessages.id })
+          .from(writerTicketMessages)
+          .where(
+            and(
+              eq(writerTicketMessages.attachmentId, data.attachment.id),
+              eq(writerTicketMessages.ticketId, data.id),
+            ),
+          );
+        if (!existing)
+          throw new Error(
+            "Choose the attachment again to send it in this conversation.",
+          );
+        return;
+      }
       await tx
         .update(writerSupportTickets)
         .set({ updatedAt: sql`now()` })
@@ -551,5 +668,10 @@ export const setWriterTicketStatus = createServerFn({ method: "POST" })
     await getDb()
       .update(writerSupportTickets)
       .set({ status: data.status, updatedAt: sql`now()` })
-      .where(eq(writerSupportTickets.id, data.id));
+      .where(
+        and(
+          eq(writerSupportTickets.id, data.id),
+          ne(writerSupportTickets.category, "writer-manager"),
+        ),
+      );
   });

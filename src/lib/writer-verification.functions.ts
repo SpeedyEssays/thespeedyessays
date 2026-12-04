@@ -10,6 +10,7 @@ import {
 import { requireAdmin, requireWriterAccount } from "./identity.functions";
 import { supabaseServerClient } from "./session.server";
 import { saveWriterVerification } from "./writer-verification.server";
+import { dispatchWriterDecisionEmail } from "./writer-decision-email.server";
 import {
   writerVerificationBucket,
   writerVerificationEvidenceKinds,
@@ -241,8 +242,8 @@ export const reviewWriterVerification = createServerFn({ method: "POST" })
       outcome: z.enum(["cleared", "blocked"]),
     }),
   )
-  .handler(({ data, context }) =>
-    getDb().transaction(async (tx) => {
+  .handler(async ({ data, context }) => {
+    await getDb().transaction(async (tx) => {
       const [writer] = await tx
         .select({ status: writerProfiles.status })
         .from(writerProfiles)
@@ -281,5 +282,7 @@ export const reviewWriterVerification = createServerFn({ method: "POST" })
         .update(writerProfiles)
         .set({ status: data.outcome === "cleared" ? "active" : "blocked" })
         .where(eq(writerProfiles.userId, data.writerId));
-    }),
-  );
+    });
+    if (data.outcome === "blocked")
+      await dispatchWriterDecisionEmail(data.writerId, true);
+  });

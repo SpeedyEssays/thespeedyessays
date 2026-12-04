@@ -1,5 +1,12 @@
 import { type FormEvent, useCallback, useState } from "react";
-import { ArrowLeft, Headphones, MessageSquare, Plus, X } from "lucide-react";
+import {
+  ArrowLeft,
+  Headphones,
+  MessageSquare,
+  Paperclip,
+  Plus,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { ChatThread } from "@/components/chat-thread";
 import { LocalTime } from "@/components/local-time";
@@ -8,12 +15,20 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useInboxData } from "@/lib/use-inbox-data";
+import type { ChatAttachmentDraft } from "@/lib/chat-message";
+import { uploadWriterChatAttachment } from "@/lib/writer-file-upload";
+import {
+  checkWriterPrivateFile,
+  writerChatFormats,
+  writerFileAccept,
+} from "@/lib/writer-private-files";
 import {
   createWriterTicket,
   getWriterTicketThread,
   listWriterTickets,
   listWriterTicketsForStaff,
   markWriterTicketRead,
+  openMyWriterManagerChat,
   removeWriterTicketReply,
   sendWriterTicketReply,
   setWriterTicketStatus,
@@ -46,7 +61,13 @@ function TicketThread({
   return (
     <ChatThread
       load={load}
-      send={(body) => sendWriterTicketReply({ data: { id, body } })}
+      send={async (body, draft) => {
+        const attachment = staff
+          ? undefined
+          : await uploadWriterChatAttachment(draft);
+        await sendWriterTicketReply({ data: { id, body, attachment } });
+        onChange();
+      }}
       markRead={markRead}
       onRead={onChange}
       removeReply={
@@ -58,6 +79,8 @@ function TicketThread({
       otherLabel={staff ? "Writer" : "Support"}
       emptyText="No messages yet."
       writerConversation
+      canAttach={!staff && ticket.status === "open"}
+      writerAttachments
       replyNotice={
         ticket.status === "resolved"
           ? "This ticket was resolved. Open a new ticket if you need more help."
@@ -94,8 +117,9 @@ function TicketItem({
       </span>
       <span className="block wrap-anywhere text-xs text-muted-foreground">
         {writer && <>{writer} · </>}
-        {writerTicketLabels[ticket.category]} ·{" "}
-        {ticket.status === "open" ? "Open" : "Resolved"}
+        {writerTicketLabels[ticket.category]}
+        {ticket.category !== "writer-manager" &&
+          (ticket.status === "open" ? " · Open" : " · Resolved")}
       </span>
       <LocalTime
         className="block text-xs text-muted-foreground"
@@ -137,9 +161,32 @@ export function WriterSupportWidget({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [newTicket, setNewTicket] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [attachment, setAttachment] = useState<ChatAttachmentDraft | null>(
+    null,
+  );
   const [problem, setProblem] = useState("");
   const selected = data?.find((item) => item.id === selectedId);
   const unread = data?.reduce((sum, item) => sum + item.unread, 0) ?? 0;
+  const manager = data?.find((item) => item.category === "writer-manager");
+  const tickets = data?.filter((item) => item.category !== "writer-manager");
+
+  async function openManager() {
+    if (manager) {
+      setSelectedId(manager.id);
+      return;
+    }
+    setBusy(true);
+    setProblem("");
+    try {
+      const ticket = await openMyWriterManagerChat();
+      setSelectedId(ticket.id);
+      refresh();
+    } catch {
+      setProblem("The Writer Manager chat couldn’t open. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -147,19 +194,28 @@ export function WriterSupportWidget({
     setBusy(true);
     setProblem("");
     try {
+      const uploaded = await uploadWriterChatAttachment(
+        attachment ?? undefined,
+      );
       const ticket = await createWriterTicket({
         data: {
           category: scope ?? (fields.get("category") as WriterTicketCategory),
           subject: String(fields.get("subject") ?? ""),
           body: String(fields.get("body") ?? ""),
+          attachment: uploaded,
         },
       });
       setSelectedId(ticket.id);
       setNewTicket(false);
+      setAttachment(null);
       refresh();
       toast.success("Your ticket was sent to Support.");
-    } catch {
-      setProblem("Couldn’t open your ticket. Try again.");
+    } catch (failure) {
+      setProblem(
+        failure instanceof Error
+          ? failure.message
+          : "Couldn’t open your ticket. Try again.",
+      );
     } finally {
       setBusy(false);
     }
@@ -179,7 +235,7 @@ export function WriterSupportWidget({
                 type="button"
                 variant="ghost"
                 size="icon"
-                aria-label="Back to tickets"
+                aria-label="Back to Writer Support"
                 className="hover:bg-white/15 hover:text-white"
                 onClick={() => {
                   setNewTicket(false);
@@ -227,7 +283,8 @@ export function WriterSupportWidget({
                         .filter(
                           (category) =>
                             category !== "application-review" &&
-                            category !== "account-verification",
+                            category !== "account-verification" &&
+                            category !== "writer-manager",
                         )
                         .map((category) => (
                           <option key={category} value={category}>
@@ -255,8 +312,38 @@ export function WriterSupportWidget({
                       copy?.prompt ??
                       "Include the order number if this is about an order."
                     }
-                    required
+                    required={!attachment}
                   />
+                </label>
+                <label className="grid gap-1 text-sm font-medium">
+                  <span className="flex items-center gap-1.5">
+                    <Paperclip className="size-4" aria-hidden="true" />{" "}
+                    Attachment (optional)
+                  </span>
+                  <Input
+                    type="file"
+                    accept={writerFileAccept(writerChatFormats)}
+                    disabled={busy}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      if (
+                        file &&
+                        !checkWriterPrivateFile(file, writerChatFormats)
+                      ) {
+                        setProblem("Choose a supported file up to 20 MB.");
+                        setAttachment(null);
+                        event.target.value = "";
+                        return;
+                      }
+                      setProblem("");
+                      setAttachment(
+                        file ? { file, id: crypto.randomUUID() } : null,
+                      );
+                    }}
+                  />
+                  <span className="text-xs font-normal text-slate-600">
+                    Up to 20 MB. Shared with Support.
+                  </span>
                 </label>
                 {problem && (
                   <p role="alert" className="text-sm text-red-700">
@@ -288,6 +375,28 @@ export function WriterSupportWidget({
               </p>
             ) : (
               <>
+                {!scope && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full justify-between"
+                    disabled={busy}
+                    onClick={() => void openManager()}
+                  >
+                    <span className="flex items-center gap-2">
+                      <MessageSquare aria-hidden="true" /> Contact my Writer
+                      Manager
+                    </span>
+                    {manager && manager.unread > 0 && (
+                      <Badge>{manager.unread} unread</Badge>
+                    )}
+                  </Button>
+                )}
+                {problem && (
+                  <p role="alert" className="text-sm text-red-700">
+                    {problem}
+                  </p>
+                )}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="font-sans font-semibold">Your tickets</h3>
                   <Button
@@ -296,13 +405,14 @@ export function WriterSupportWidget({
                     size="sm"
                     onClick={() => {
                       setProblem("");
+                      setAttachment(null);
                       setNewTicket(true);
                     }}
                   >
                     <Plus /> New ticket
                   </Button>
                 </div>
-                {data?.length === 0 && (
+                {tickets?.length === 0 && (
                   <p className="text-sm text-slate-600">
                     {copy?.empty ??
                       "Open a ticket for payout, account, or order help. Replies appear here."}
@@ -313,7 +423,7 @@ export function WriterSupportWidget({
                     Loading tickets…
                   </p>
                 )}
-                {data?.map((ticket) => (
+                {tickets?.map((ticket) => (
                   <TicketItem
                     key={ticket.id}
                     ticket={ticket}
@@ -348,17 +458,26 @@ export function WriterSupportWidget({
   );
 }
 
-export function StaffWriterTickets() {
+export function StaffWriterTickets({
+  initialTicketId,
+}: { initialTicketId?: string } = {}) {
   const { data, error, refresh } = useInboxData(
     listWriterTicketsForStaff,
     10_000,
   );
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [filter, setFilter] = useState<"open" | "resolved" | "all">("open");
+  const [selectedId, setSelectedId] = useState<string | null>(
+    initialTicketId ?? null,
+  );
+  const [filter, setFilter] = useState<"open" | "resolved" | "all" | "manager">(
+    initialTicketId ? "manager" : "open",
+  );
   const [busy, setBusy] = useState(false);
   const selected = data?.find((ticket) => ticket.id === selectedId);
-  const tickets = data?.filter(
-    (ticket) => filter === "all" || ticket.status === filter,
+  const tickets = data?.filter((ticket) =>
+    filter === "manager"
+      ? ticket.category === "writer-manager"
+      : ticket.category !== "writer-manager" &&
+        (filter === "all" || ticket.status === filter),
   );
 
   async function updateStatus(ticket: Ticket) {
@@ -386,7 +505,7 @@ export function StaffWriterTickets() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-sans font-semibold">Writer support tickets</h3>
           <select
-            aria-label="Ticket status"
+            aria-label="Conversation filter"
             className="rounded-md border bg-card px-2 py-1 text-sm"
             value={filter}
             onChange={(event) => setFilter(event.target.value as typeof filter)}
@@ -394,6 +513,7 @@ export function StaffWriterTickets() {
             <option value="open">Open</option>
             <option value="resolved">Resolved</option>
             <option value="all">All tickets</option>
+            <option value="manager">Writer Manager chats</option>
           </select>
         </div>
         {error && (
@@ -434,15 +554,19 @@ export function StaffWriterTickets() {
                 {selected.writer} · {writerTicketLabels[selected.category]}
               </p>
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={busy}
-              onClick={() => void updateStatus(selected)}
-            >
-              {selected.status === "open" ? "Resolve ticket" : "Reopen ticket"}
-            </Button>
+            {selected.category !== "writer-manager" && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => void updateStatus(selected)}
+              >
+                {selected.status === "open"
+                  ? "Resolve ticket"
+                  : "Reopen ticket"}
+              </Button>
+            )}
           </div>
           <TicketThread
             key={selected.id}

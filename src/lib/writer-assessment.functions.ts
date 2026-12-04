@@ -2,9 +2,24 @@ import { createServerFn } from "@tanstack/react-start";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../../db";
-import { writerAssessments, writerProfiles } from "../../db/schema";
+import {
+  writerApplicationDocuments,
+  writerAssessments,
+  writerProfiles,
+} from "../../db/schema";
 import { requireAdmin, requireWriter } from "./identity.functions";
 import { writerAccountBlocked } from "./portal-access";
+import {
+  hasRequiredWriterDocuments,
+  writerApplicationFormats,
+  writerApplicationKinds,
+  writerIdentityKinds,
+} from "./writer-application";
+import {
+  privateWriterMimeType,
+  writerPrivateUploadInput,
+} from "./writer-private-files";
+import { verifyWriterPrivateUploads } from "./writer-private-files.server";
 import {
   writerAssessmentDeadline,
   writerAssessmentStage,
@@ -94,6 +109,28 @@ export const advanceWriterAssessment = createServerFn({ method: "POST" })
             "Write exactly 200 words.",
           ),
       }),
+      z.object({
+        action: z.literal("submit-documents"),
+        identityKind: z.enum(writerIdentityKinds),
+        identityValid: z.literal(true),
+        documents: z
+          .array(
+            writerPrivateUploadInput.extend({
+              kind: z.enum(writerApplicationKinds),
+            }),
+          )
+          .min(5)
+          .max(6)
+          .refine((documents) => {
+            const kinds = documents.map((file) => file.kind);
+            return (
+              hasRequiredWriterDocuments(kinds) &&
+              new Set(kinds).size === documents.length &&
+              new Set(documents.map((file) => file.id)).size ===
+                documents.length
+            );
+          }, "Upload an ID, a qualification, and three samples in the requested styles."),
+      }),
     ]),
   )
   .handler(({ data, context }) =>
@@ -141,6 +178,28 @@ export const advanceWriterAssessment = createServerFn({ method: "POST" })
       if (data.action === "submit-essay" && stage === "essay") {
         changes = { essaySubmittedAt: now, essay: data.essay };
       }
+      if (data.action === "submit-documents" && stage === "documents") {
+        await verifyWriterPrivateUploads(
+          tx,
+          applicantId,
+          "application",
+          data.documents.map((file) => ({
+            ...file,
+            mimeType: privateWriterMimeType(
+              file.name,
+              writerApplicationFormats(file.kind),
+            ),
+          })),
+        );
+        await tx.insert(writerApplicationDocuments).values(
+          data.documents.map((file) => ({
+            ...file,
+            writerId: applicantId,
+            identityKind: file.kind === "identity" ? data.identityKind : null,
+          })),
+        );
+        changes = { documentsSubmittedAt: now };
+      }
       if (!changes) return assessmentView(applicant, assessment);
       const [updated] = await tx
         .update(writerAssessments)
@@ -166,6 +225,31 @@ export const getWriterAssessmentForStaff = createServerFn({ method: "GET" })
       prompt: assessment.essayPrompt,
       essay: assessment.essay,
       submittedAt: assessment.essaySubmittedAt.toISOString(),
+      documents: assessment.documentsSubmittedAt
+        ? await applicationDocuments(data.writerId)
+        : [],
+      documentsSubmitted: Boolean(assessment.documentsSubmittedAt),
       declined: assessment.declinedAt !== null,
     };
   });
+
+function applicationDocuments(writerId: string) {
+  return getDb()
+    .select({
+      id: writerApplicationDocuments.id,
+      kind: writerApplicationDocuments.kind,
+      identityKind: writerApplicationDocuments.identityKind,
+      name: writerApplicationDocuments.name,
+      size: writerApplicationDocuments.size,
+    })
+    .from(writerApplicationDocuments)
+    .where(eq(writerApplicationDocuments.writerId, writerId));
+}
+
+export const getMyApprovedWriterDocuments = createServerFn({ method: "GET" })
+  .middleware([requireWriter])
+  .handler(({ context }) =>
+    context.user.writerStatus === "active"
+      ? applicationDocuments(context.user.id)
+      : [],
+  );

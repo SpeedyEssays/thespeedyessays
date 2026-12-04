@@ -23,7 +23,11 @@ import {
   writerMessages,
   writerProfiles,
 } from "../../db/schema";
-import { messageBody } from "./chat-message";
+import { writerChatFields } from "./writer-private-files";
+import {
+  writerChatAttachmentValues,
+  writerChatAttachmentView,
+} from "./writer-private-files.server";
 import { readCustomerPresence } from "./customer-presence.server";
 import {
   storedOrderFileSize,
@@ -669,8 +673,16 @@ export const getWriterThread = createServerFn({ method: "GET" })
     const db = getDb();
     await writerThreadAccess(db, context.user, data.assignmentId, data.channel);
     const rows = await db
-      .select()
+      .select({ message: writerMessages, writerName: writerProfiles.name })
       .from(writerMessages)
+      .innerJoin(
+        writerAssignments,
+        eq(writerAssignments.id, writerMessages.assignmentId),
+      )
+      .innerJoin(
+        writerProfiles,
+        eq(writerProfiles.userId, writerAssignments.writerId),
+      )
       .where(
         and(
           eq(writerMessages.assignmentId, data.assignmentId),
@@ -680,10 +692,14 @@ export const getWriterThread = createServerFn({ method: "GET" })
       )
       .orderBy(desc(writerMessages.id))
       .limit(200);
-    return rows.reverse().map((row) => ({
+    return rows.reverse().map(({ message: row, writerName }) => ({
       id: row.id,
       sender: row.sender,
       supportName: row.supportName,
+      writerName:
+        data.channel === "team" && row.sender === "writer" ? writerName : null,
+      attachment:
+        data.channel === "team" ? writerChatAttachmentView("order", row) : null,
       body: row.body,
       at: row.createdAt.toISOString(),
       readAt: row.readAt?.toISOString() ?? null,
@@ -692,7 +708,14 @@ export const getWriterThread = createServerFn({ method: "GET" })
 
 export const sendWriterMessage = createServerFn({ method: "POST" })
   .middleware([requireUser])
-  .validator(threadInput.extend({ body: messageBody }))
+  .validator(
+    threadInput
+      .extend(writerChatFields.shape)
+      .refine(
+        ({ body, attachment }) => Boolean(body || attachment),
+        "Write a message or attach a file.",
+      ),
+  )
   .handler(({ data, context }) =>
     getDb().transaction(async (tx) => {
       const actor = await writerThreadAccess(
@@ -703,6 +726,18 @@ export const sendWriterMessage = createServerFn({ method: "POST" })
         true,
       );
       if (!actor.writable) throw new Error("This conversation is read-only.");
+      if (
+        data.attachment &&
+        (data.channel !== "team" || actor.sender !== "writer")
+      )
+        throw new Error(
+          "Writers can attach files only in conversations with Support.",
+        );
+      const attachment = await writerChatAttachmentValues(
+        tx,
+        context.user.id,
+        data.attachment,
+      );
       const supportName =
         actor.sender === "staff"
           ? supportNameInput.safeParse(
@@ -711,13 +746,33 @@ export const sendWriterMessage = createServerFn({ method: "POST" })
           : undefined;
       if (supportName && !supportName.success)
         throw new Error(supportNameRequired);
-      await tx.insert(writerMessages).values({
-        assignmentId: data.assignmentId,
-        channel: data.channel,
-        sender: actor.sender,
-        body: actor.sender === "staff" ? greetWriter(data.body) : data.body,
-        supportName: supportName?.data,
-      });
+      const [message] = await tx
+        .insert(writerMessages)
+        .values({
+          assignmentId: data.assignmentId,
+          channel: data.channel,
+          sender: actor.sender,
+          body: actor.sender === "staff" ? greetWriter(data.body) : data.body,
+          supportName: supportName?.data,
+          ...attachment,
+        })
+        .onConflictDoNothing({ target: writerMessages.attachmentId })
+        .returning();
+      if (!message && data.attachment) {
+        const [existing] = await tx
+          .select({ id: writerMessages.id })
+          .from(writerMessages)
+          .where(
+            and(
+              eq(writerMessages.attachmentId, data.attachment.id),
+              eq(writerMessages.assignmentId, data.assignmentId),
+            ),
+          );
+        if (!existing)
+          throw new Error(
+            "Choose the attachment again to send it in this conversation.",
+          );
+      }
     }),
   );
 

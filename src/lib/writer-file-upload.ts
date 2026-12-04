@@ -1,5 +1,15 @@
 import { createBrowserClient } from "@supabase/ssr";
 import { supabaseConfig } from "./supabase-config";
+import type { ChatAttachmentDraft } from "./chat-message";
+import {
+  checkWriterPrivateFile,
+  privateWriterMimeType,
+  writerChatFormats,
+  writerPrivateBucket,
+  writerPrivateObjectPath,
+  type WriterFileExtension,
+  type WriterPrivatePurpose,
+} from "./writer-private-files";
 
 export async function uploadWriterFile(
   target: { bucket: string; path: string; cacheControl?: string },
@@ -27,5 +37,41 @@ export async function uploadWriterFile(
     throw new Error("This file exceeds the storage service’s upload limit.");
   throw new Error(
     "The file could not be uploaded. Check your access and try again.",
+  );
+}
+
+export async function uploadPrivateWriterFile(
+  writerId: string,
+  purpose: WriterPrivatePurpose,
+  draft: ChatAttachmentDraft,
+  formats: readonly WriterFileExtension[],
+) {
+  const { id, file } = draft;
+  const name = file.name.trim();
+  const mimeType = privateWriterMimeType(name, formats);
+  if (!mimeType || !checkWriterPrivateFile(file, formats))
+    throw new Error("Choose a supported file up to 20 MB.");
+  await uploadWriterFile(
+    {
+      bucket: writerPrivateBucket,
+      path: writerPrivateObjectPath(writerId, purpose, id),
+      cacheControl: "0",
+    },
+    file.slice(0, file.size, mimeType),
+    mimeType,
+  );
+  return { id, name, size: file.size };
+}
+
+export async function uploadWriterChatAttachment(draft?: ChatAttachmentDraft) {
+  if (!draft) return undefined;
+  const { url, key } = supabaseConfig();
+  const { data } = await createBrowserClient(url, key).auth.getSession();
+  if (!data.session) throw new Error("Sign in again to attach files.");
+  return uploadPrivateWriterFile(
+    data.session.user.id,
+    "chat",
+    draft,
+    writerChatFormats,
   );
 }

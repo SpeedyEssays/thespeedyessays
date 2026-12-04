@@ -8,13 +8,13 @@ import {
 
 it("formats New York dates and times in winter and summer", () => {
   expect(formatPortalTimestamp("2026-11-29T17:21:00Z")).toBe(
-    "12:21 29/NOV/2026",
+    "12:21 29/Nov/2026",
   );
   expect(formatPortalTimestamp("2026-11-29T05:04:00Z")).toBe(
-    "00:04 29/NOV/2026",
+    "00:04 29/Nov/2026",
   );
   expect(formatPortalTimestamp("2026-07-05T00:15:00Z")).toBe(
-    "20:15 04/JUL/2026",
+    "20:15 04/Jul/2026",
   );
 });
 

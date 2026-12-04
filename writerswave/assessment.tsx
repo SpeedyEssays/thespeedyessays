@@ -35,6 +35,7 @@ import {
 } from "@/lib/writer-assessment";
 import coffee from "./assets/application-review.webp";
 import { WriterBrand, WriterCopyright } from "./brand";
+import { WriterApplicationDocumentsStep } from "./application-documents";
 
 type Assessment = Awaited<ReturnType<typeof getWriterAssessment>>;
 type Action = Parameters<typeof advanceWriterAssessment>[0]["data"];
@@ -88,8 +89,8 @@ export function WriterAssessment({ initial }: { initial: Assessment }) {
             Your WritersWave assessment
           </h1>
           <p className="mt-3 max-w-2xl text-slate-700">
-            Hi {screen.name}. Complete both parts so our editorial team can
-            review your application.
+            Hi {screen.name}. Complete the quiz and essay, then submit your
+            application documents for Support to review.
           </p>
           <div className="mt-6 grid gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-indigo-100 bg-indigo-50/70 p-4">
@@ -194,6 +195,14 @@ export function WriterAssessment({ initial }: { initial: Assessment }) {
         <TimeExpired step={screen.stage === "quiz-closed" ? "quiz" : "essay"} />
       );
       break;
+    case "documents":
+      content = (
+        <WriterApplicationDocumentsStep
+          applicantId={screen.applicantId}
+          submit={advance}
+        />
+      );
+      break;
     case "review":
       content = (
         <section className="grid overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -215,8 +224,9 @@ export function WriterAssessment({ initial }: { initial: Assessment }) {
               Your application is under review
             </h1>
             <p className="mt-3 leading-7 text-slate-700">
-              Take a coffee break. Our team will read your essay and review your
-              quiz score.
+              Your application is complete. Support will check your ID and
+              qualification, read your writing samples and essay, and review
+              your quiz score.
             </p>
             <p className="mt-3 leading-7 text-slate-700">
               If we approve your account, we’ll email your sign-in link. Check

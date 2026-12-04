@@ -12,6 +12,7 @@ export const writerAssessmentLabels = {
   "essay-ready": "Essay not started",
   essay: "Essay in progress",
   "essay-closed": "Essay time expired",
+  documents: "Documents needed",
   review: "Ready for review",
   declined: "Application declined",
   approved: "Approved",
@@ -24,6 +25,7 @@ type AssessmentDates = {
   quizSubmittedAt: Date | null;
   essayStartedAt: Date | null;
   essaySubmittedAt: Date | null;
+  documentsSubmittedAt: Date | null;
   declinedAt: Date | null;
 };
 
@@ -37,7 +39,8 @@ export function writerAssessmentStage(
 ): Exclude<WriterAssessmentStage, "approved"> {
   if (!assessment) return "intro";
   if (assessment.declinedAt) return "declined";
-  if (assessment.essaySubmittedAt) return "review";
+  if (assessment.essaySubmittedAt)
+    return assessment.documentsSubmittedAt ? "review" : "documents";
   if (assessment.essayStartedAt) {
     return now >=
       writerAssessmentDeadline(assessment.essayStartedAt, writerEssayMinutes)

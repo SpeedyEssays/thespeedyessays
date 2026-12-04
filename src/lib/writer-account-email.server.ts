@@ -85,6 +85,20 @@ function writerDecisionMessage({
   action?: { label: string; href: string };
   footer?: string;
 }): GmailMessage {
+  const identity =
+    decision === "blocked"
+      ? {
+          label: "Account access blocked",
+          background: "#fff0ee",
+          color: "#842c26",
+        }
+      : decision === "declined"
+        ? {
+            label: "Application decision",
+            background: "#f4eefb",
+            color: "#493477",
+          }
+        : null;
   const name = writer.name.trim().split(/\s+/, 1)[0]?.slice(0, 40);
   const greeting = name ? "Hi " + name + "," : "Hello,";
   const href = action ? escapeEmailHtml(action.href) : "";
@@ -109,6 +123,7 @@ function writerDecisionMessage({
 <tr><td style="padding:23px 28px;background:#151d38;border-radius:15px 15px 0 0;color:#ffffff;font-size:23px;letter-spacing:-0.5px;font-weight:700">Writers<span style="color:#cec2ff">Wave</span></td></tr>
 <tr><td style="height:4px;background:#8c78e3;font-size:0;line-height:0">&nbsp;</td></tr>
 <tr><td style="padding:30px 28px 28px">
+${identity ? `<p style="display:inline-block;margin:0 0 12px;padding:4px 10px;border-radius:12px;background:${identity.background};color:${identity.color};font-size:13px;font-weight:700">${identity.label}</p>` : ""}
 <h1 style="margin:0 0 20px;font-family:Georgia,'Times New Roman',serif;font-size:31px;line-height:1.15;letter-spacing:-0.4px;color:#151d38">${escapeEmailHtml(heading)}</h1>
 <p style="margin:0 0 10px;font-size:16px;line-height:1.55">${escapeEmailHtml(greeting)}</p>
 <p style="margin:0 0 22px;font-size:16px;line-height:1.6">${escapeEmailHtml(description)}</p>
@@ -165,10 +180,10 @@ export function writerDeclineMessage(writer: DecisionRecipient) {
   return writerDecisionMessage({
     writer,
     decision: "declined",
-    subject: "An update on your WritersWave application",
+    subject: "Your WritersWave application decision",
     heading: "Thank you for applying",
     description:
-      "Thank you for completing the WritersWave assessment. After reviewing your application, we’ve decided to decline it. Individual review details are confidential.",
+      "Thank you for taking the time to apply to WritersWave. Support has reviewed your application and decided to decline it. Individual review details are confidential.",
     nextHeading: "You’re welcome to apply again in one year",
     nextSteps:
       "Writing skills develop over time. Practising how to structure an argument, support it with clear examples, and revise your work can help you prepare a stronger sample. Reply to this email if you need help applying again after one year.",
@@ -180,12 +195,12 @@ export function writerBlockMessage(writer: DecisionRecipient, reason: string) {
     writer,
     decision: "blocked",
     subject: "Your WritersWave account has been blocked",
-    heading: "Your account access has ended",
+    heading: "Your account is blocked",
     description:
       "We have blocked access to your WritersWave account. " + reason,
     nextHeading: "Contacting Writer Support",
     nextSteps:
-      "This decision is final. If you need help with an outstanding issue or have a question about this notice, reply to this email and ask Writer Support to open a ticket. We wish you all the best in your future endeavors.",
+      "This decision is final. If you need help with an outstanding assignment or have a question about this notice, reply to this email and ask Writer Support to open a ticket. We wish you all the best in your future endeavors.",
     footer: "You received this notice about your WritersWave writer account.",
   });
 }

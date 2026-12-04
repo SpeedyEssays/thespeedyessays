@@ -37,6 +37,7 @@ export const writerTicketCategories = [
   "order",
   "account",
   "other",
+  "writer-manager",
 ] as const;
 export type WriterTicketCategory = (typeof writerTicketCategories)[number];
 export const writerTicketLabels: Record<WriterTicketCategory, string> = {
@@ -46,6 +47,7 @@ export const writerTicketLabels: Record<WriterTicketCategory, string> = {
   order: "Order concern",
   account: "Account help",
   other: "Other",
+  "writer-manager": "Writer Manager",
 };
 
 export function writerRating30(ratings: readonly number[]) {
@@ -70,13 +72,27 @@ export function greetWriter(body: string) {
   return writerGreeting + "\n\n" + withoutWriterGreeting(body);
 }
 
-export const writerFileKinds = ["draft", "final", "material"] as const;
+export const writerFileKinds = [
+  "draft",
+  "final",
+  "material",
+  "inspection",
+  "originality",
+] as const;
 export type WriterFileKind = (typeof writerFileKinds)[number];
 export const writerFileLabels: Record<WriterFileKind, string> = {
   draft: "Draft",
   final: "Final submission",
   material: "Supporting material",
+  inspection: "Inspection report",
+  originality: "Originality report",
 };
+
+export function isWriterReport(
+  kind: WriterFileKind,
+): kind is "inspection" | "originality" {
+  return kind === "inspection" || kind === "originality";
+}
 
 export const writerChannels = ["team", "client"] as const;
 export type WriterChannel = (typeof writerChannels)[number];

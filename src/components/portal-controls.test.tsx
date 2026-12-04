@@ -519,9 +519,9 @@ it.each([
     ).getAllByRole("listitem");
     expect(rows).toHaveLength(2);
     const [latest, previous] = rows;
-    expect(latest).toHaveTextContent("Uploaded 13:32 01/DEC/2026");
-    expect(previous).toHaveTextContent("Uploaded 20:15 30/NOV/2026");
-    expect(within(latest).getByText("13:32 01/DEC/2026")).toHaveAttribute(
+    expect(latest).toHaveTextContent("Uploaded 13:32 01/Dec/2026");
+    expect(previous).toHaveTextContent("Uploaded 20:15 30/Nov/2026");
+    expect(within(latest).getByText("13:32 01/Dec/2026")).toHaveAttribute(
       "datetime",
       latestUpload,
     );
@@ -529,7 +529,7 @@ it.each([
       within(latest).getByRole("link", { name: "Open preview of Final.docx" }),
     ).toHaveAttribute("href", "/api/files/41?preview=1");
     expect(screen.getByRole("region", { name: uploads })).toHaveTextContent(
-      "Uploaded 11:52 30/NOV/2026",
+      "Uploaded 11:52 30/Nov/2026",
     );
   },
 );
@@ -631,9 +631,9 @@ it("counts down from the saved deadline and marks an active order overdue at exp
     deliveredAt: null,
   };
   const { rerender } = render(<OrderDeadline order={order} now={null} />);
-  const date = screen.getByText("07:00 10/DEC/2026");
+  const date = screen.getByText("07:00 10/Dec/2026");
   expect(date).toHaveAttribute("datetime", order.dueAt);
-  expect(date.closest("[title]")).toHaveAttribute("title", "07:00 10/DEC/2026");
+  expect(date.closest("[title]")).toHaveAttribute("title", "07:00 10/Dec/2026");
   rerender(<OrderDeadline order={order} now={deadline - 12 * 86_400_000} />);
   expect(screen.getByText("Due in 12 days")).toHaveClass("text-success");
   rerender(<OrderDeadline order={order} now={deadline + 25 * 3_600_000} />);

@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../../db";
 import {
@@ -17,12 +17,16 @@ import {
   writerBlockReasonText,
   type WriterEmailDecision,
 } from "./writer-decision-email";
-import { deliverWriterDecisionEmails } from "./writer-decision-email.server";
+import {
+  deliverWriterDecisionEmails,
+  dispatchWriterDecisionEmail,
+} from "./writer-decision-email.server";
 import {
   getWriterGmailConnection,
   saveWriterGmailConnection,
 } from "./writer-gmail.server";
 import type { WriterVerificationStatus } from "./writer-verification";
+import { normalizeWriterPhone } from "./writer-phone";
 import { writerStatuses, type WriterStatus } from "./writers";
 
 type DecisionEmail = {
@@ -37,6 +41,7 @@ export const listStaffWriters = createServerFn({ method: "GET" })
     const { rows } = await getDb().execute<{
       id: string;
       name: string;
+      phone: string | null;
       writerNumber: number;
       email: string;
       status: WriterStatus;
@@ -46,6 +51,7 @@ export const listStaffWriters = createServerFn({ method: "GET" })
       quizSubmittedAt: Date | null;
       essayStartedAt: Date | null;
       essaySubmittedAt: Date | null;
+      documentsSubmittedAt: Date | null;
       declinedAt: Date | null;
       approvalEmailQueuedAt: Date | null;
       blockRecorded: boolean;
@@ -53,11 +59,11 @@ export const listStaffWriters = createServerFn({ method: "GET" })
       decisionEmailUncertainSince: Date | null;
       decisionEmailFailure: string | null;
     }>(sql`
-      select w.user_id as id, w.name, w.writer_number as "writerNumber", a.email, w.status,
+      select w.user_id as id, w.name, w.phone, w.writer_number as "writerNumber", a.email, w.status,
         a.email_confirmed_at is not null as verified, v.status as "verificationStatus",
         s.quiz_started_at as "quizStartedAt",
         s.quiz_submitted_at as "quizSubmittedAt", s.essay_started_at as "essayStartedAt",
-        s.essay_submitted_at as "essaySubmittedAt", s.declined_at as "declinedAt",
+        s.essay_submitted_at as "essaySubmittedAt", s.documents_submitted_at as "documentsSubmittedAt", s.declined_at as "declinedAt",
         b.id is not null as "blockRecorded",
         case when b.id is null then s.approval_email_queued_at end as "approvalEmailQueuedAt",
         case when b.id is null then s.decision_email_sent_at else b.decision_email_sent_at end as "decisionEmailSentAt",
@@ -74,7 +80,7 @@ export const listStaffWriters = createServerFn({ method: "GET" })
       where a.deleted_at is null and a.raw_app_meta_data->'roles' ? 'writer'
         and not (a.raw_app_meta_data->'roles' ? 'admin')
       order by case
-        when w.status = 'pending' and s.essay_submitted_at is not null and s.declined_at is null then 0
+        when w.status = 'pending' and s.documents_submitted_at is not null and s.declined_at is null then 0
         when w.status = 'pending' and s.declined_at is null then 1
         else 2
       end, coalesce(s.essay_submitted_at, w.created_at) desc, w.user_id
@@ -86,6 +92,7 @@ export const listStaffWriters = createServerFn({ method: "GET" })
         quizSubmittedAt,
         essayStartedAt,
         essaySubmittedAt,
+        documentsSubmittedAt,
         declinedAt,
         approvalEmailQueuedAt,
         blockRecorded,
@@ -133,16 +140,47 @@ export const listStaffWriters = createServerFn({ method: "GET" })
                   quizSubmittedAt,
                   essayStartedAt: essayStartedAt && new Date(essayStartedAt),
                   essaySubmittedAt,
+                  documentsSubmittedAt,
                   declinedAt,
                 }
               : null,
             now,
           ),
           submitted,
+          documentsSubmitted: Boolean(documentsSubmittedAt),
           decisionEmail,
         };
       },
     );
+  });
+
+export const editStaffWriterProfile = createServerFn({ method: "POST" })
+  .middleware([requireAdmin])
+  .validator(
+    z.object({
+      writerId: z.uuid(),
+      name: z.string().trim().min(1).max(100),
+      phone: z.string().trim().max(40),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const phone = normalizeWriterPhone(data.phone);
+    if (!phone)
+      throw new Error("Enter a valid phone number with its country code.");
+    const [writer] = await getDb()
+      .update(writerProfiles)
+      .set({ name: data.name, phone: phone.phone, phoneCountry: phone.country })
+      .where(
+        and(
+          eq(writerProfiles.userId, data.writerId),
+          sql`exists (
+        select 1 from auth.users a where a.id = ${data.writerId}::uuid and a.deleted_at is null
+          and a.raw_app_meta_data->'roles' ? 'writer' and not (a.raw_app_meta_data->'roles' ? 'admin')
+      )`,
+        ),
+      )
+      .returning({ id: writerProfiles.userId });
+    if (!writer) throw new Error("This writer account is unavailable.");
   });
 
 export const changeWriterStatus = createServerFn({ method: "POST" })
@@ -214,7 +252,11 @@ export const changeWriterStatus = createServerFn({ method: "POST" })
         .where(eq(writerAssessments.writerId, writerId));
 
       if (status === "declined") {
-        if (writer.status !== "pending" || !assessment?.essaySubmittedAt)
+        if (
+          writer.status !== "pending" ||
+          !assessment?.essaySubmittedAt ||
+          (!assessment.documentsSubmittedAt && !assessment.declinedAt)
+        )
           throw new Error("This application is no longer awaiting a decision.");
         if (!assessment.declinedAt) {
           await tx
@@ -226,10 +268,10 @@ export const changeWriterStatus = createServerFn({ method: "POST" })
       }
       if (
         writer.status === "pending" &&
-        (!assessment?.essaySubmittedAt || assessment.declinedAt)
+        (!assessment?.documentsSubmittedAt || assessment.declinedAt)
       )
         throw new Error(
-          "Review the submitted essay before approving this writer.",
+          "Review the submitted essay and documents before approving this writer.",
         );
       if (writer.status !== "active")
         await tx
@@ -244,13 +286,10 @@ export const changeWriterStatus = createServerFn({ method: "POST" })
       );
     });
 
-    const connection = emailQueued ? await getWriterGmailConnection() : null;
     return {
       status,
-      decisionEmail: connection
-        ? connection.config
-          ? "queued"
-          : connection.issue
+      decisionEmail: emailQueued
+        ? await dispatchWriterDecisionEmail(writerId, status === "blocked")
         : null,
     } as const;
   });
