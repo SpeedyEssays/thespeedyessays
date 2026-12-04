@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { AuthEmailDelivery } from "./auth-email-delivery.server";
 import { receiveAuthEmail } from "./auth-email.server";
 import { customerWelcomeMessage } from "./customer-welcome.server";
 import type { GmailMessage } from "./gmail-sender.server";
@@ -10,20 +11,20 @@ import {
   writerDeclineMessage,
 } from "./writer-account-email.server";
 
-vi.mock("../../db", () => ({
-  getDb: () => ({ execute: async () => ({ rows: [] }) }),
-}));
+const db = vi.hoisted(() => ({ execute: vi.fn() }));
+vi.mock("../../db", () => ({ getDb: () => db }));
 
 const signingKey = Buffer.alloc(32, 9);
 const firstHash = "pkce_" + "a".repeat(56);
 const secondHash = "b".repeat(56);
+const accountId = "4549c525-b7a6-4a46-bd75-f2eea29e2f65";
+const writerScript = "https://script.google.com/macros/s/writer/exec";
+const customerScript = "https://script.google.com/macros/s/sample/exec";
 
 beforeEach(() => {
+  db.execute.mockReset().mockResolvedValue({ rows: [] });
   vi.stubEnv("SITE_ORIGIN", "https://orders.example.test");
-  vi.stubEnv(
-    "SPEEDYESSAYS_EMAIL_URL",
-    "https://script.google.com/macros/s/sample/exec",
-  );
+  vi.stubEnv("SPEEDYESSAYS_EMAIL_URL", customerScript);
   vi.stubEnv("SPEEDYESSAYS_EMAIL_SECRET", "f".repeat(64));
   vi.stubEnv(
     "SUPABASE_EMAIL_HOOK_SECRET",
@@ -31,7 +32,16 @@ beforeEach(() => {
   );
 });
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+function connectWriterFixture(url = writerScript) {
+  vi.stubEnv("WRITERSWAVE_ORIGIN", "https://app.writerswave.example.test");
+  vi.stubEnv("WRITERSWAVE_EMAIL_URL", url);
+  vi.stubEnv("WRITERSWAVE_EMAIL_SECRET", "b".repeat(64));
+}
 
 function eventRequest(
   action: string,
@@ -40,12 +50,14 @@ function eventRequest(
   {
     roles,
     redirect = "https://untrusted.example.test/",
-  }: { roles?: string[]; redirect?: string } = {},
+    userId,
+  }: { roles?: string[]; redirect?: string | null; userId?: string } = {},
 ) {
   const id = "msg_test";
   const timestamp = Math.floor(Date.now() / 1000);
   const body = JSON.stringify({
     user: {
+      id: userId,
       email: "old@example.test",
       new_email: "new@example.test",
       user_metadata: userMetadata,
@@ -55,7 +67,7 @@ function eventRequest(
       email_action_type: action,
       token_hash: firstHash,
       token_hash_new: secondHash,
-      redirect_to: redirect,
+      redirect_to: redirect ?? undefined,
     },
   });
   const signature = createHmac("sha256", signed ? signingKey : "wrong")
@@ -70,6 +82,33 @@ function eventRequest(
     },
     body,
   });
+}
+
+async function runQueuedDelivery(_id: string, messages: GmailMessage[]) {
+  const saved = new Map<string, unknown>();
+  const storage = {
+    get: async <T>(key: string) => saved.get(key) as T | undefined,
+    put: async (key: string, value: unknown) => {
+      saved.set(key, value);
+    },
+    setAlarm: vi
+      .fn<(time: number) => Promise<void>>()
+      .mockResolvedValue(undefined),
+  };
+  const delivery = new AuthEmailDelivery({
+    storage: {
+      ...storage,
+      delete: async (key) => saved.delete(key),
+      transaction: async (apply) => apply(storage),
+    },
+  });
+  await delivery.fetch(
+    new Request("https://auth-email.internal/", {
+      method: "POST",
+      body: JSON.stringify(messages),
+    }),
+  );
+  await delivery.alarm();
 }
 
 it("queues a branded confirmation from the dedicated writer sender with the writer site's link", async () => {
@@ -136,35 +175,170 @@ it("uses the writer recovery link and preserves the main site link for a staff r
   expect(enqueue.mock.calls[1][1][0].text).toContain(
     "https://orders.example.test/account#token_hash=",
   );
-  expect(enqueue.mock.calls[1][1][0].sender).toBeUndefined();
+  expect(enqueue.mock.calls[1][1][0].sender).toBe("speedyessays");
 });
 
-it("brands a writer signup if the signed event arrives before the writer role is reflected", async () => {
-  vi.stubEnv("WRITERSWAVE_ORIGIN", "https://app.writerswave.example.test");
-  vi.stubEnv(
-    "WRITERSWAVE_EMAIL_URL",
-    "https://script.google.com/macros/s/writer/exec",
-  );
-  vi.stubEnv("WRITERSWAVE_EMAIL_SECRET", "b".repeat(64));
+it.each([
+  null,
+  "",
+  "https://orders.example.test/",
+  "https://another.example.test/account",
+  "https://app.writerswave.example.test/account",
+])(
+  "brands a new writer signup before its role is visible (redirect %s)",
+  async (redirect) => {
+    connectWriterFixture();
+    const enqueue =
+      vi.fn<(id: string, messages: GmailMessage[]) => Promise<void>>();
+    const response = await receiveAuthEmail(
+      eventRequest(
+        "signup",
+        true,
+        { registration_portal: "writerswave" },
+        { redirect, userId: accountId },
+      ),
+      enqueue,
+    );
+    expect(response.status).toBe(200);
+    const mail = enqueue.mock.calls[0][1][0];
+    expect(mail).toMatchObject({
+      sender: "writerswave",
+      subject: "Welcome to WritersWave",
+    });
+    expect(mail.text).toContain(
+      "https://app.writerswave.example.test/account#",
+    );
+    expect(JSON.stringify(mail)).not.toMatch(
+      /SpeedyEssays|orders\.example\.test/,
+    );
+  },
+);
+
+it("uses the stored writer role for a roleless password reset event", async () => {
+  connectWriterFixture();
+  db.execute.mockResolvedValueOnce({ rows: [{ audience: "writerswave" }] });
   const enqueue =
     vi.fn<(id: string, messages: GmailMessage[]) => Promise<void>>();
-  const metadata = { registration_portal: "writerswave" };
-  await receiveAuthEmail(
-    eventRequest("signup", true, metadata, {
-      redirect: "https://app.writerswave.example.test/account",
-    }),
+  const response = await receiveAuthEmail(
+    eventRequest("recovery", true, {}, { userId: accountId, redirect: null }),
     enqueue,
   );
-  await receiveAuthEmail(
-    eventRequest("signup", true, metadata, {
-      redirect: "https://another.example.test/account",
-    }),
+  expect(response.status).toBe(200);
+  expect(enqueue.mock.calls[0][1][0]).toMatchObject({
+    sender: "writerswave",
+    subject: "Reset your WritersWave password",
+  });
+});
+
+it("does not email either brand when an existing customer account is submitted as a new writer signup", async () => {
+  connectWriterFixture();
+  db.execute.mockResolvedValueOnce({ rows: [{ audience: "speedyessays" }] });
+  const enqueue = vi.fn();
+  const response = await receiveAuthEmail(
+    eventRequest(
+      "signup",
+      true,
+      { registration_portal: "writerswave" },
+      { userId: accountId, redirect: null },
+    ),
     enqueue,
   );
-  expect(enqueue.mock.calls[0][1][0].subject).toBe("Welcome to WritersWave");
-  expect(enqueue.mock.calls[1][1][0].subject).toBe(
-    "Welcome to SpeedyEssays — confirm your email",
+  expect(response.status).toBe(400);
+  expect(enqueue).not.toHaveBeenCalled();
+});
+
+it("does not send a customer password reset from a request on the writer portal", async () => {
+  connectWriterFixture();
+  db.execute.mockResolvedValueOnce({ rows: [{ audience: "speedyessays" }] });
+  const enqueue = vi.fn();
+  const response = await receiveAuthEmail(
+    eventRequest(
+      "recovery",
+      true,
+      {},
+      {
+        userId: accountId,
+        redirect: "https://app.writerswave.example.test/account?recovery=true",
+      },
+    ),
+    enqueue,
   );
+  expect(response.status).toBe(400);
+  expect(enqueue).not.toHaveBeenCalled();
+});
+
+it("hands signup confirmations to separate Gmail deployments with their own branding", async () => {
+  connectWriterFixture();
+  const send = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async () => Response.json({ status: "queued" }));
+  vi.stubGlobal("fetch", send);
+  const writer = await receiveAuthEmail(
+    eventRequest(
+      "signup",
+      true,
+      { registration_portal: "writerswave" },
+      { userId: accountId, redirect: "https://orders.example.test/" },
+    ),
+    runQueuedDelivery,
+  );
+  const customer = await receiveAuthEmail(
+    eventRequest("signup", true, {}, { userId: accountId, redirect: null }),
+    runQueuedDelivery,
+  );
+  expect([writer.status, customer.status]).toEqual([200, 200]);
+  expect(send.mock.calls.map(([url]) => url)).toEqual([
+    writerScript,
+    customerScript,
+  ]);
+  const payloads = send.mock.calls.map(([, request]) =>
+    JSON.parse(JSON.parse(String(request?.body)).payload),
+  );
+  expect(payloads[0]).toMatchObject({
+    action: "send",
+    sender: "writerswave",
+    subject: "Welcome to WritersWave",
+  });
+  expect(payloads[0].text).not.toContain("SpeedyEssays");
+  expect(payloads[0].text).toContain(
+    "https://app.writerswave.example.test/account#",
+  );
+  expect(payloads[1]).toMatchObject({
+    action: "send",
+    sender: "speedyessays",
+    subject: "Welcome to SpeedyEssays — confirm your email",
+  });
+  expect(payloads[1].text).not.toContain("WritersWave");
+  expect(payloads[1].text).toContain("https://orders.example.test/account#");
+});
+
+it("does not send account email if the two portals reference the same Gmail deployment", async () => {
+  connectWriterFixture(customerScript);
+  const send = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", send);
+  const writer = await receiveAuthEmail(
+    eventRequest("signup", true, {}, { roles: ["writer"] }),
+    runQueuedDelivery,
+  );
+  await receiveAuthEmail(eventRequest("signup"), runQueuedDelivery);
+  expect(writer.status).toBe(503);
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("keeps the writer account link on WritersWave if the configured origin is the customer site", async () => {
+  connectWriterFixture();
+  vi.stubEnv("WRITERSWAVE_ORIGIN", "https://orders.example.test");
+  const enqueue =
+    vi.fn<(id: string, messages: GmailMessage[]) => Promise<void>>();
+  const response = await receiveAuthEmail(
+    eventRequest("email", true, {}, { roles: ["writer"] }),
+    enqueue,
+  );
+  expect(response.status).toBe(200);
+  const mail = enqueue.mock.calls[0][1][0];
+  expect(mail.subject).toBe("Sign in to WritersWave");
+  expect(mail.text).toContain("https://app.writerswave.workers.dev/account#");
+  expect(mail.text).not.toContain("orders.example.test");
 });
 
 it("uses the dedicated sender and public WritersWave link when the writer origin setting is absent", async () => {
@@ -210,7 +384,7 @@ it("rejects a missing writer sender without interrupting the SpeedyEssays signup
   const customer = await receiveAuthEmail(eventRequest("signup"), enqueue);
   expect(customer.status).toBe(200);
   const mail = enqueue.mock.calls[0][1][0];
-  expect(mail.sender).toBeUndefined();
+  expect(mail.sender).toBe("speedyessays");
   expect(mail.subject).toBe("Welcome to SpeedyEssays — confirm your email");
 });
 
@@ -237,6 +411,7 @@ it("uses the Google welcome design for signup while keeping email confirmation",
   expect(mail).toMatchObject({
     id: "auth:msg_test",
     to: "old@example.test",
+    sender: "speedyessays",
     subject: "Welcome to SpeedyEssays — confirm your email",
   });
   const googleMail = customerWelcomeMessage(

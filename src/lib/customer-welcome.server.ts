@@ -61,5 +61,5 @@ export function customerWelcomeMessage(
 ${footer}
 <p style="margin:18px 0 0">The SpeedyEssays team</p>
 </td></tr></table></td></tr></table></body></html>`;
-  return { id, to, subject, text, html };
+  return { id, to, subject, text, html, sender: "speedyessays" };
 }

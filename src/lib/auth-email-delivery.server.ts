@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import {
   gmailSenderConfig,
   sendGmail,
@@ -16,7 +17,8 @@ const jobKey = "account-email";
 function isWriterMessage(message: GmailMessage) {
   // Older queued writer confirmations can have the brand in the subject only.
   return (
-    message.sender === "writerswave" || /\bWritersWave\b/.test(message.subject)
+    message.sender === "writerswave" ||
+    (message.sender === undefined && /\bWritersWave\b/.test(message.subject))
   );
 }
 
@@ -108,15 +110,17 @@ export class AuthEmailDelivery {
     }
 
     const pending: GmailMessage[] = [];
-    const writerConnection = delivery.messages.some(isWriterMessage)
-      ? await (this.env
-          ? withWriterMailRuntime(this.env, getWriterGmailConnection)
-          : getWriterGmailConnection())
-      : null;
+    const writerConnection = await (this.env
+      ? withWriterMailRuntime(this.env, getWriterGmailConnection)
+      : getWriterGmailConnection());
+    const customerConfig =
+      writerConnection.issue === "shared-deployment"
+        ? null
+        : gmailSenderConfig();
     for (const message of delivery.messages) {
       const config = isWriterMessage(message)
-        ? writerConnection?.config
-        : gmailSenderConfig();
+        ? writerConnection.config
+        : customerConfig;
       const result = config ? await sendGmail(config, message) : "unavailable";
       if (result !== "queued") {
         pending.push(message);
@@ -140,4 +144,3 @@ export class AuthEmailDelivery {
     });
   }
 }
-import { AsyncLocalStorage } from "node:async_hooks";

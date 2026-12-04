@@ -1,13 +1,14 @@
 import { z } from "zod";
 
 export type SenderConfig = { url: string; secret: string };
+export type EmailAudience = "speedyessays" | "writerswave";
 export type GmailMessage = {
   id: string;
   to: string;
   subject: string;
   text: string;
   html?: string;
-  sender?: "writerswave";
+  sender?: EmailAudience;
 };
 
 const responseSchema = z.object({

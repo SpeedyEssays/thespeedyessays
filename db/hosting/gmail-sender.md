@@ -25,24 +25,21 @@ you control. Gmail sends from the project owner’s mailbox.
 ## Connect Supabase account emails
 
 The Cloudflare deployment creates `AUTH_EMAIL_DELIVERY`. It saves messages
-before the Supabase hook responds and sends them in the background through the
-same Apps Script deployment. Check the Worker’s **Bindings** tab for
-`AUTH_EMAIL_DELIVERY` and confirm **Email customer → Check connection** succeeds
-before enabling the Supabase hook.
+before the Supabase hook responds and sends them in the background through each
+portal’s Gmail deployment. SpeedyEssays uses `info.speedypaper@gmail.com`.
+WritersWave uses `admin.writerswave@gmail.com`. Set up the writer Gmail connection
+in [WritersWave deployment](../../writerswave/DEPLOY.md).
 
-In Supabase **Authentication → Hooks**, add an HTTP **Send Email** hook with
-`https://thespeedyessays.info-speedypaper.workers.dev/api/auth-email` as its
-endpoint. Copy the hook signing secret directly into Cloudflare as the
-Production runtime secret `SUPABASE_EMAIL_HOOK_SECRET` and deploy it before
-enabling the hook. Keep Supabase’s Email provider enabled. The hook sends
-branded signup confirmations, sign-in links, invitations, and password resets.
-The email button and its copyable link both open the SpeedyEssays account page.
+In Supabase **Authentication → Hooks**, use the HTTP **Send Email** hook for
+the production SpeedyEssays Worker’s `/api/auth-email` endpoint. Copy the hook
+signing secret directly into Cloudflare as the Production runtime secret
+`SUPABASE_EMAIL_HOOK_SECRET` and deploy it before enabling the hook. Keep
+Supabase’s Email provider and the hook enabled. The hook selects the account’s
+sender and builds links to that portal’s account page.
 
-Use a test address you control to verify a signup confirmation, invitation, and
-password reset. A link opens the SpeedyEssays account page and asks the recipient
-to confirm the action. Check Cloudflare Worker logs and Apps Script **Executions** if
-delivery fails. If account emails fail during setup, disable the hook to return
-to the prior Supabase mail settings.
+For a delivery check, use a different test address for each portal. Confirm the
+From address, subject, and account link for signup and password reset. Check
+Cloudflare Worker logs and Apps Script **Executions** if delivery fails.
 
 Personal Gmail accounts allow 100 recipients per day through Apps Script. That
 allowance covers account and staff emails together. The site reports a quota

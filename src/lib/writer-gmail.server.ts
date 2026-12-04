@@ -4,10 +4,11 @@ import { getDb, withWorkerDatabase } from "../../db";
 import {
   appsScriptDeployment,
   checkGmail,
+  emailSiteOrigin,
   isGmailSigningSecret,
   type SenderConfig,
 } from "./gmail-sender.server";
-import { writerSiteOrigin } from "./writer-origin.server";
+import { defaultWriterOrigin, writerSiteOrigin } from "./writer-origin.server";
 
 export type WriterMailEnvironment = {
   HYPERDRIVE?: { connectionString: string };
@@ -37,10 +38,12 @@ export function withWriterMailRuntime<T>(
 
 export function writerMailOrigin() {
   const env = runtime.getStore() ?? process.env;
-  return (
-    writerSiteOrigin(env.WRITERSWAVE_ORIGIN) ??
-    "https://app.writerswave.workers.dev"
-  );
+  const origin = writerSiteOrigin(env.WRITERSWAVE_ORIGIN);
+  return origin &&
+    origin !== emailSiteOrigin() &&
+    origin !== "https://app.speedyessays.workers.dev"
+    ? origin
+    : defaultWriterOrigin;
 }
 
 type SetupIssue =
@@ -75,18 +78,20 @@ function validateConnection(
   const secret = cleanValue(rawSecret);
   if (!value && !secret) return { config: null, issue: "missing-settings" };
   if (!value) return { config: null, issue: "missing-url" };
-  if (!secret) return { config: null, issue: "missing-secret" };
   const deployment = appsScriptDeployment(value.replace(/\/$/, ""), true);
   if (!deployment) return { config: null, issue: "invalid-url" };
-  if (!isGmailSigningSecret(secret))
-    return { config: null, issue: "invalid-secret" };
   const env = runtime.getStore() ?? process.env;
   const customer = appsScriptDeployment(
-    cleanValue(env.SPEEDYESSAYS_EMAIL_URL),
+    cleanValue(
+      env.SPEEDYESSAYS_EMAIL_URL ?? process.env.SPEEDYESSAYS_EMAIL_URL,
+    ),
     true,
   );
   if (customer?.id === deployment.id)
     return { config: null, issue: "shared-deployment" };
+  if (!secret) return { config: null, issue: "missing-secret" };
+  if (!isGmailSigningSecret(secret))
+    return { config: null, issue: "invalid-secret" };
   return { config: { url: deployment.url, secret } };
 }
 

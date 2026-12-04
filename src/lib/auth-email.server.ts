@@ -1,10 +1,13 @@
+import { sql } from "drizzle-orm";
 import { z } from "zod";
+import { getDb } from "../../db";
 import { customerGreeting } from "./customer-greeting";
 import { customerWelcomeMessage } from "./customer-welcome.server";
 import { escapeEmailHtml as escapeHtml } from "./email-html.server";
 import {
   emailSiteOrigin,
   gmailSenderConfig,
+  type EmailAudience,
   type GmailMessage,
 } from "./gmail-sender.server";
 import { writerAccountMessage } from "./writer-account-email.server";
@@ -13,6 +16,7 @@ import {
   writerMailOrigin,
 } from "./writer-gmail.server";
 import { writerRegistrationPortal } from "./writers";
+import { defaultWriterOrigin } from "./writer-origin.server";
 
 const linkTemplates = {
   invite: [
@@ -21,6 +25,11 @@ const linkTemplates = {
     "Accept invitation",
   ],
   magiclink: [
+    "Sign in to SpeedyEssays",
+    "Use this link to sign in to your account.",
+    "Sign in to SpeedyEssays",
+  ],
+  email: [
     "Sign in to SpeedyEssays",
     "Use this link to sign in to your account.",
     "Sign in to SpeedyEssays",
@@ -53,10 +62,14 @@ const noticeTemplates = {
 const address = z.email().max(320);
 const eventSchema = z.object({
   user: z.object({
+    id: z.uuid().optional(),
     email: address,
     new_email: z.string().optional(),
     app_metadata: z
-      .object({ roles: z.array(z.string()).optional() })
+      .object({
+        roles: z.array(z.string()).optional(),
+        provider: z.string().optional(),
+      })
       .optional()
       .catch(undefined),
     user_metadata: z
@@ -112,7 +125,7 @@ function accountMessage(
 <p style="margin:0;line-height:1.6;font-size:15px">${escapeHtml(body)}</p>
 ${button}
 </td></tr></table></td></tr></table></body></html>`;
-  return { id: `auth:${id}`, to, subject, text, html };
+  return { id: `auth:${id}`, to, subject, text, html, sender: "speedyessays" };
 }
 
 function accountEmailLink(type: string, token: string, origin: string) {
@@ -139,27 +152,56 @@ function linkMessage(
 
 type AuthEmailEvent = z.infer<typeof eventSchema>;
 
-function writerEmailEvent(
+async function emailAudience(
   { user, email_data: data }: AuthEmailEvent,
-  origin: string | null,
   writerOrigin: string,
-) {
+): Promise<EmailAudience | null> {
   const roles = user.app_metadata?.roles ?? [];
-  if (roles.length) return roles.includes("writer") && !roles.includes("admin");
-  if (
-    data.email_action_type !== "signup" ||
-    user.user_metadata?.registration_portal !== writerRegistrationPortal ||
-    !data.redirect_to ||
-    !URL.canParse(data.redirect_to)
-  )
-    return false;
-  // The signup event can contain the requested email metadata before the database
-  // trigger's app metadata is reflected in the payload. This selects mail copy only.
-  const redirect = new URL(data.redirect_to);
-  return (
-    redirect.pathname === "/account" &&
-    (redirect.origin === writerOrigin || redirect.origin === origin)
-  );
+  if (roles.includes("writer"))
+    return roles.includes("admin") ? null : "writerswave";
+
+  const writerRegistration =
+    user.user_metadata?.registration_portal === writerRegistrationPortal;
+  const writerSignup =
+    data.email_action_type === "signup" &&
+    writerRegistration &&
+    (user.app_metadata?.provider ?? "email") === "email";
+  const redirect =
+    data.redirect_to && URL.canParse(data.redirect_to)
+      ? new URL(data.redirect_to)
+      : null;
+  const onWriterPortal =
+    redirect?.pathname === "/account" &&
+    (redirect.origin === writerOrigin ||
+      redirect.origin === defaultWriterOrigin);
+
+  let audience: EmailAudience | null | undefined = roles.length
+    ? "speedyessays"
+    : undefined;
+
+  if (audience === undefined && user.id) {
+    const {
+      rows: [account],
+    } = await getDb().execute<{ audience: EmailAudience | null }>(sql`
+      select case
+        when raw_app_meta_data->'roles' ? 'writer'
+          and raw_app_meta_data->'roles' ? 'admin' then null
+        when raw_app_meta_data->'roles' ? 'writer' then 'writerswave'
+        else 'speedyessays'
+      end as audience
+      from auth.users where id = ${user.id}::uuid and deleted_at is null
+    `);
+    audience = account?.audience;
+  }
+
+  if (audience === "speedyessays" && (writerSignup || onWriterPortal))
+    return null;
+  if (audience !== undefined) return audience;
+
+  // A signup hook can run before the registration transaction commits. Use the
+  // same request marker as the writer registration trigger for that new account.
+  if (writerSignup) return "writerswave";
+  return writerRegistration || onWriterPortal ? null : "speedyessays";
 }
 
 function createWriterMessages(
@@ -242,7 +284,7 @@ function createWriterMessages(
         { label: "Accept invitation", hash },
       ),
     ];
-  if (type === "magiclink")
+  if (type === "magiclink" || type === "email")
     return [
       create(
         "Sign in to WritersWave",
@@ -450,17 +492,39 @@ export async function receiveAuthEmail(
   ) {
     return hookError(401, "Invalid account email signature.");
   }
+  let event: AuthEmailEvent;
+  try {
+    event = eventSchema.parse(JSON.parse(body));
+  } catch {
+    return hookError(400, "Invalid account email request.");
+  }
+  const writerOrigin = writerMailOrigin();
+  let audience: EmailAudience | null;
+  try {
+    audience = await emailAudience(event, writerOrigin);
+  } catch {
+    return hookError(503, "Account email is temporarily unavailable.");
+  }
+  if (!audience)
+    return hookError(
+      400,
+      "Account email could not be verified for this portal.",
+    );
+
   let emails: GmailMessage[];
   try {
-    const event = eventSchema.parse(JSON.parse(body));
-    const writerOrigin = writerMailOrigin();
-    if (writerEmailEvent(event, origin, writerOrigin)) {
+    if (audience === "writerswave") {
       const { config } = await getWriterGmailConnection();
       if (!config)
         return hookError(503, "WritersWave email is temporarily unavailable.");
       emails = createWriterMessages(event, id, writerOrigin);
     } else {
-      if (!origin || !gmailSenderConfig())
+      if (
+        !origin ||
+        origin === writerOrigin ||
+        origin === defaultWriterOrigin ||
+        !gmailSenderConfig()
+      )
         return hookError(503, "Account email is not configured.");
       emails = createMessages(event, id, origin);
     }

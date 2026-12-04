@@ -1,3 +1,5 @@
+export const defaultWriterOrigin = "https://app.writerswave.workers.dev";
+
 export function writerSiteOrigin(value = process.env.WRITERSWAVE_ORIGIN) {
   if (!value || !URL.canParse(value)) return null;
   const url = new URL(value);
