@@ -14,7 +14,7 @@
     "test": "vitest run",
     "build:cloudflare": "vite build --mode cloudflare && node --experimental-strip-types scripts/prerender-public.mjs",
     "deploy:cloudflare": "wrangler deploy",
-    "build:writerswave": "vite build --config writerswave/vite.config.ts --mode cloudflare",
+    "build:writerswave": "vite build --config writerswave/vite.config.ts --mode cloudflare && node scripts/prerender-writer-workspace.mjs",
     "typecheck:writerswave": "tsc --noEmit --project writerswave/tsconfig.json",
     "deploy:writerswave": "node scripts/deploy-writerswave.mjs",
     "build:node": "vite build --mode cloudflare",

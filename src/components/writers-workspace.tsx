@@ -47,7 +47,10 @@ import { WriterFinancialOverview } from "@/components/writer-financial-overview"
 import { WriterLegal } from "@/components/writer-legal";
 import { WriterSupportWidget } from "@/components/writer-support";
 import { formatDeadlineDistance } from "@/lib/order-deadline";
-import { writerAccountBlocked } from "@/lib/portal-access";
+import {
+  writerAccountBlocked,
+  writerVerificationRequired,
+} from "@/lib/portal-access";
 import { handlePortalSessionError } from "@/lib/portal-toasts";
 import { writersWaveDeployment } from "@/lib/supabase-config";
 import {
@@ -145,10 +148,13 @@ export function WritersWorkspace({
       ? "applied"
       : requestedStage;
   const activeView = view === "accounts" ? "earnings" : view;
+  const canLoadWorkspace = Boolean(
+    initial || (writersWaveDeployment && signedIn),
+  );
   const { data, error, refresh, refreshing } = useInboxData(
     getWriterWorkspace,
     15_000,
-    Boolean(initial),
+    canLoadWorkspace,
   );
   const workspace = data ?? initial;
   const watchedWork = workspace?.work;
@@ -160,10 +166,14 @@ export function WritersWorkspace({
   useWriterFinanceUpdates(Boolean(watchedWork), refreshFinances);
   const sessionBlocked =
     writersWaveDeployment && workspace?.account.status === "blocked";
+  const verificationRequired =
+    writersWaveDeployment && workspace?.account.status === "restricted";
   useEffect(() => {
     if (sessionBlocked)
       handlePortalSessionError(new Error(writerAccountBlocked));
-  }, [sessionBlocked]);
+    if (verificationRequired)
+      handlePortalSessionError(new Error(writerVerificationRequired));
+  }, [sessionBlocked, verificationRequired]);
   const [supportOpen, setSupportOpen] = useState(false);
   const navigate = useNavigate();
   const seenOffers = useRef<Set<string> | null>(null);
@@ -195,7 +205,30 @@ export function WritersWorkspace({
     }
   }, [watchedWork, navigate]);
 
-  if (sessionBlocked) return null;
+  if (sessionBlocked || verificationRequired) return null;
+
+  if (!workspace && canLoadWorkspace)
+    return (
+      <WriterShell signedIn={signedIn}>
+        <section className="max-w-lg space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <p role="status">
+            {error
+              ? "Your workspace data couldn’t load."
+              : "Loading your dashboard…"}
+          </p>
+          {error && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={refresh}
+              disabled={refreshing}
+            >
+              Try again
+            </Button>
+          )}
+        </section>
+      </WriterShell>
+    );
 
   if (!workspace)
     return (
