@@ -6,7 +6,7 @@ import {
   useRouter,
   useLocation,
 } from '@tanstack/react-router'
-import { Bell, ClipboardList, CreditCard, Gift, MessageSquare, Package, Shield, Star, UserRound, Users } from 'lucide-react'
+import { Bell, ClipboardList, CreditCard, Gift, Mail, MessageSquare, Package, Shield, Star, UserRound, Users } from 'lucide-react'
 import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -19,6 +19,7 @@ import { OrderPanel } from '@/components/order-panel'
 import { PortalShell } from '@/components/portal-shell'
 import { StaffAdmins } from '@/components/staff-admins'
 import { StaffCampaigns } from '@/components/staff-campaigns'
+import { StaffCustomerEmailInbox } from '@/components/staff-customer-email-inbox'
 import { StaffCustomerPresence } from '@/components/staff-customer-presence'
 import { StaffCustomers } from '@/components/staff-customers'
 import { StaffOrderDetails } from '@/components/staff-order-details'
@@ -59,7 +60,7 @@ import { cn } from '@/lib/utils'
 
 const searchSchema = z.object({
   tab: z
-    .enum(['chat', 'orders', 'customers', 'requests', 'feedback', 'notifications', 'campaigns', 'admins', 'payment-test', 'profile', 'writers'])
+    .enum(['chat', 'orders', 'email', 'customers', 'requests', 'feedback', 'notifications', 'campaigns', 'admins', 'payment-test', 'profile', 'writers'])
     .optional()
     .catch(undefined),
   customer: z.string().min(1).max(128).optional().catch(undefined),
@@ -71,6 +72,7 @@ const searchSchema = z.object({
 const staffPages = [
   { key: 'chat', label: 'Website chat', Icon: MessageSquare },
   { key: 'orders', label: 'Orders', Icon: Package },
+  { key: 'email', label: 'Email replies', Icon: Mail },
   { key: 'writers', label: 'Writers', Icon: Users },
   { key: 'requests', label: 'Order requests', Icon: ClipboardList },
   { key: 'customers', label: 'Customers', Icon: Users },
@@ -174,6 +176,7 @@ function Admin() {
       )}
       {tab === 'admins' && canManageStaff && <StaffAdmins />}
       {tab === 'feedback' && <StaffFeedback />}
+      {tab === 'email' && <StaffCustomerEmailInbox />}
       {tab === 'campaigns' && <StaffCampaigns key={customer ?? 'all'} codes={discounts} customerId={customer} />}
       {tab === 'writers' && <StaffWriters canManageStaff={canManageStaff} />}
       {tab === 'requests' && <StaffOrderRequests key={order ?? 'all'} code={order} />}

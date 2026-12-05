@@ -28,7 +28,6 @@ import {
   writerChatAttachmentValues,
   writerChatAttachmentView,
 } from "./writer-private-files.server";
-import { readCustomerPresence } from "./customer-presence.server";
 import {
   storedOrderFileSize,
   writerOrderFileKey,
@@ -161,7 +160,7 @@ export const getWriterWorkspace = createServerFn({ method: "GET" })
         .orderBy(desc(writerAssignments.assignedAt)),
       db
         .select({
-          delivered: sql<number>`coalesce(sum(${writerAssignments.feeCents})
+          delivered: sql<number>`coalesce(sum(${writerAssignments.feeCents}::bigint + ${writerAssignments.feeIncreaseCents})
             filter (where ${orders.status} = 'completed' and ${orders.approvedAt} is null), 0)::float8`,
         })
         .from(writerAssignments)
@@ -264,26 +263,22 @@ export const getWriterWorkOrder = createServerFn({ method: "GET" })
     )
       throw new Error("This order is no longer available to you.");
 
-    const [applied, documents, extensions, materials, customerSeen] =
-      await Promise.all([
-        db
-          .select({ id: writerApplications.orderId })
-          .from(writerApplications)
-          .where(
-            and(
-              eq(writerApplications.orderId, order.id),
-              eq(writerApplications.writerId, context.user.id),
-            ),
+    const [applied, documents, extensions, materials] = await Promise.all([
+      db
+        .select({ id: writerApplications.orderId })
+        .from(writerApplications)
+        .where(
+          and(
+            eq(writerApplications.orderId, order.id),
+            eq(writerApplications.writerId, context.user.id),
           ),
-        assignment ? writerDocuments(db, assignment.id) : [],
-        assignment ? writerExtensionRequests(db, assignment.id) : [],
-        assignment && order.status !== "cancelled"
-          ? assignedWriterMaterials(order.id)
-          : [],
-        assignment?.decision === "accepted" && order.status !== "cancelled"
-          ? readCustomerPresence(order.userId)
-          : null,
-      ]);
+        ),
+      assignment ? writerDocuments(db, assignment.id) : [],
+      assignment ? writerExtensionRequests(db, assignment.id) : [],
+      assignment && order.status !== "cancelled"
+        ? assignedWriterMaterials(order.id)
+        : [],
+    ]);
     const revisionStart =
       order.status === "revision"
         ? (assignment?.revisionStartedAt?.toISOString() ??
@@ -297,7 +292,6 @@ export const getWriterWorkOrder = createServerFn({ method: "GET" })
       ...writerOrderSummary(order, now, assignment ?? undefined, submitted),
       applied: applied.length > 0,
       submitted,
-      lastCustomerSeen: customerSeen?.lastSeenAt ?? null,
       brief: {
         level: order.level,
         style: order.style,
@@ -867,6 +861,37 @@ export const getCustomerWriterChat = createServerFn({ method: "GET" })
     };
   });
 
+export const increaseWriterPrice = createServerFn({ method: "POST" })
+  .middleware([requireAdmin])
+  .validator(
+    assignmentInput.extend({
+      requestId: z.uuid(),
+      amountCents: z.number().int().positive().max(2147483647),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    const {
+      rows: [result],
+    } = await getDb().execute<{
+      outcome: string;
+      total_cents: number | null;
+    }>(sql`
+      select * from writerswave_private.increase_writer_price(
+        ${data.assignmentId}::uuid, ${data.requestId}::uuid, ${data.amountCents}::integer,
+        ${context.user.id}::text
+      )
+    `);
+    if (result?.outcome === "saved" && result.total_cents !== null)
+      return { feeCents: result.total_cents };
+    if (result?.outcome === "invalid-amount")
+      throw new Error("Enter a valid increase in USD.");
+    if (result?.outcome === "request-used")
+      throw new Error(
+        "This request was already used. Close the form and try again.",
+      );
+    throw new Error("This writer assignment is unavailable.");
+  });
+
 export const getStaffWriterOrder = createServerFn({ method: "GET" })
   .middleware([requireAdmin])
   .validator(orderInput)
@@ -960,7 +985,7 @@ export const getStaffWriterOrder = createServerFn({ method: "GET" })
             id: assignment.id,
             name: profile?.name ?? "Writer",
             blocked: profile?.status === "blocked",
-            feeCents: assignment.feeCents,
+            feeCents: assignment.feeCents + assignment.feeIncreaseCents,
             deadline: assignment.dueAt.toISOString(),
             decision: assignment.decision,
             canMessage: order.status !== "cancelled",

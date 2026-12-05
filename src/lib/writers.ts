@@ -122,6 +122,10 @@ export function writerFeeCents(orderPriceCents: number) {
   return Math.round((orderPriceCents * 2) / 5);
 }
 
+export function writerCustomerChatOpen(orderStatus: string) {
+  return orderStatus !== "approved" && orderStatus !== "cancelled";
+}
+
 export function writerTurnaroundMs(customerDueAt: Date, now: Date) {
   return Math.max(0, Math.floor((customerDueAt.getTime() - now.getTime()) / 5));
 }

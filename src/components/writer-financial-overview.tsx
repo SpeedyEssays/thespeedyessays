@@ -170,7 +170,10 @@ function WriterCurrent({
     overview;
   const eligible = balance >= minimumWriterPayout && confirmedMethod !== null;
   const earnings = current.reduce(
-    (total, row) => (row.kind === "earning" ? total + row.cents : total),
+    (total, row) =>
+      row.kind === "earning" || row.kind === "price-increase"
+        ? total + row.cents
+        : total,
     0,
   );
   const tips = current.reduce(

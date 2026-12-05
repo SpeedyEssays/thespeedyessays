@@ -4,6 +4,7 @@ export const orderEmailKinds = [
   "delivered",
 ] as const;
 export const orderEmailNoteLimit = 1200;
+export const customerEmailReplyLimit = 3000;
 
 export type OrderEmailKind = (typeof orderEmailKinds)[number];
 

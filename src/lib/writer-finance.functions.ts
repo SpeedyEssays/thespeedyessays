@@ -348,7 +348,7 @@ export const getWriterOrderFinancials = createServerFn({ method: "GET" })
           name: writerProfiles.name,
           writerId: writerAssignments.writerId,
           writerNumber: writerProfiles.writerNumber,
-          price: writerAssignments.feeCents,
+          price: sql<number>`${writerAssignments.feeCents}::double precision + ${writerAssignments.feeIncreaseCents}`,
         })
         .from(writerAssignments)
         .innerJoin(
@@ -427,7 +427,7 @@ export const addWriterOrderAdjustment = createServerFn({ method: "POST" })
         .select({
           id: writerAssignments.id,
           writerId: writerAssignments.writerId,
-          price: writerAssignments.feeCents,
+          price: sql<number>`${writerAssignments.feeCents}::double precision + ${writerAssignments.feeIncreaseCents}`,
         })
         .from(writerAssignments)
         .where(

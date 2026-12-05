@@ -29,6 +29,7 @@ import { orderCode, orderIdFromCode } from "./orders";
 import {
   greetWriter,
   openWriterOrderStatuses,
+  writerCustomerChatOpen,
   writerFeeCents,
   writerOrderTab,
   writerTurnaroundMs,
@@ -184,7 +185,9 @@ export function writerOrderSummary(
     pages: order.pages,
     wordCount: order.wordCount,
     slideCount: order.slideCount,
-    feeCents: assignment?.feeCents ?? writerFeeCents(order.priceCents),
+    feeCents: assignment
+      ? assignment.feeCents + assignment.feeIncreaseCents
+      : writerFeeCents(order.priceCents),
     turnaroundMs: assignment ? null : writerTurnaroundMs(deadline, now),
     assignmentId: assignment?.id ?? null,
     stage: assignment
@@ -299,7 +302,11 @@ export async function writerThreadAccess(
     (channel === "team" || accepted)
   ) {
     await ensureActiveWriter(db, user.id, lock);
-    return { sender: "writer" as const, writable: true, readReceipt: true };
+    return {
+      sender: "writer" as const,
+      writable: channel === "team" || writerCustomerChatOpen(order.status),
+      readReceipt: true,
+    };
   }
   if (user.isAdmin && !user.isWriter)
     return {
@@ -320,7 +327,10 @@ export async function writerThreadAccess(
       .where(eq(writerProfiles.userId, assignment.writerId));
     return {
       sender: "client" as const,
-      writable: live && writer?.status === "active",
+      writable:
+        live &&
+        writer?.status === "active" &&
+        writerCustomerChatOpen(order.status),
       readReceipt: true,
     };
   }

@@ -414,21 +414,13 @@ export function WriterOrder({
                   />
                 </TabsContent>
                 {!isOffer && (
-                  <TabsContent value="client" className="mt-2 space-y-2">
-                    <p className="text-xs text-slate-600">
-                      {data.lastCustomerSeen ? (
-                        <>
-                          Customer last online{" "}
-                          <LocalTime at={data.lastCustomerSeen} />
-                        </>
-                      ) : (
-                        "Customer last online unavailable"
-                      )}
-                    </p>
+                  <TabsContent value="client" className="mt-2">
                     <WriterChat
                       assignmentId={assignmentId}
                       channel="client"
                       sender="writer"
+                      writable={stage !== "approved"}
+                      readOnlyNotice="Customer messaging reopens if this order returns for revision."
                       markReadOnOpen={chat === "client"}
                       onRead={onChange}
                     />

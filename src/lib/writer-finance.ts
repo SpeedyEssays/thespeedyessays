@@ -4,6 +4,7 @@ export const minimumWriterPayout = 10_000;
 export const payoutProcessingDays = 5;
 export const writerFinanceKinds = [
   "earning",
+  "price-increase",
   "tip",
   "bonus",
   "fine",
@@ -14,6 +15,7 @@ export type WriterPayoutStatus = "requested" | "sent" | "declined";
 
 export const writerFinanceLabels: Record<WriterFinanceKind, string> = {
   earning: "Order earnings",
+  "price-increase": "Agreed price increase",
   tip: "Customer tip",
   bonus: "Bonus",
   fine: "Fine",

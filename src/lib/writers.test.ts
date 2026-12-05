@@ -3,8 +3,12 @@ import {
   writerExtensionMaximum,
   writerExtensionMinimum,
 } from "./writer-extension";
-import { describe, expect, it } from "vitest";
-import { writerOrderSummary } from "./writers.server";
+import { describe, expect, it, vi } from "vitest";
+import {
+  writerOrderSummary,
+  writerThreadAccess,
+  type WriterDb,
+} from "./writers.server";
 import {
   assignedWriterDeadline,
   greetWriter,
@@ -61,7 +65,8 @@ describe("WritersWave order projection", () => {
       orderId: order.id,
       writerId: "writer",
       assignedBy: "staff",
-      feeCents: 2_001,
+      feeCents: 1_000,
+      feeIncreaseCents: 500,
       dueAt: assignedWriterDeadline(customerDueAt, now),
       assignedAt: now,
       releasedAt: null,
@@ -84,7 +89,7 @@ describe("WritersWave order projection", () => {
     expect(pending.stage).toBe("offer");
     expect(assigned).toMatchObject({
       stage: "active",
-      feeCents: 2_001,
+      feeCents: 1_500,
       writerDeadline: "2026-12-02T11:00:00.000Z",
       turnaroundMs: null,
     });
@@ -116,6 +121,7 @@ describe("WritersWave order projection", () => {
       writerId: "writer",
       assignedBy: "staff",
       feeCents: 4_000,
+      feeIncreaseCents: 0,
       dueAt: assignedWriterDeadline(missedDeadline, now),
       assignedAt: now,
       releasedAt: null,
@@ -149,6 +155,55 @@ describe("WritersWave order projection", () => {
     expect(writerOrderTab("approved", true, true)).toBe("closed");
   });
 });
+
+it.each([
+  ["approved", "client", false],
+  ["completed", "client", true],
+  ["revision", "client", true],
+  ["approved", "team", true],
+] as const)(
+  "checks %s order access on the %s channel before sending",
+  async (status, channel, writable) => {
+    function rows<T>(value: T) {
+      const response = Promise.resolve([value]);
+      return {
+        from: () => ({
+          where: () => Object.assign(response, { for: () => response }),
+        }),
+      };
+    }
+    const db = {
+      select: vi
+        .fn()
+        .mockReturnValueOnce(rows({ orderId: 1 }))
+        .mockReturnValueOnce(rows({ status }))
+        .mockReturnValueOnce(
+          rows({ writerId: "writer", releasedAt: null, decision: "accepted" }),
+        )
+        .mockReturnValueOnce(rows({ status: "active" })),
+    } as unknown as WriterDb;
+    const actor = await writerThreadAccess(
+      db,
+      {
+        id: "writer",
+        email: "writer@example.test",
+        name: "Writer",
+        isWriter: true,
+        isAdmin: false,
+        canManageStaff: false,
+        supportName: null,
+      },
+      "assignment",
+      channel,
+      true,
+    );
+    expect(actor).toMatchObject({
+      sender: "writer",
+      writable,
+      readReceipt: true,
+    });
+  },
+);
 
 describe("WritersWave feedback and messages", () => {
   it("averages only the 30 most recent rated orders and keeps zero ratings", () => {

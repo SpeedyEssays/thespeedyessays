@@ -54,11 +54,11 @@ type OrderEmail = {
   supportName?: string | null;
 };
 
-export function renderOrderEmail(
-  { code, kind, note: suppliedNote, supportName }: OrderEmail,
+function renderOrderEmailLayout(
+  { code, note: suppliedNote, supportName }: Omit<OrderEmail, "kind">,
   origin: string,
+  template: { heading: string; body: string; button: string },
 ) {
-  const template = orderEmailTemplates[kind];
   const note = withoutCustomerGreeting(suppliedNote);
   const sender = supportSenderLabel(supportName);
   const url = new URL("/dashboard", origin);
@@ -87,13 +87,35 @@ export function renderOrderEmail(
 <p style="margin:0 0 8px;font-size:13px;color:#475569">Order ${escapeHtml(code)}</p>
 <h1 style="margin:0 0 14px;font-size:24px">${template.heading}</h1>
 <p style="line-height:1.55">${customerGreeting}</p>
-<p style="line-height:1.55">${template.body}</p>
+${template.body ? `<p style="line-height:1.55">${template.body}</p>` : ""}
 ${noteMarkup}
 <p style="margin:24px 0"><a href="${escapeHtml(url.href)}" style="display:inline-block;padding:12px 18px;background:#192a50;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold">${template.button}</a></p>
 <p style="margin:0;color:#475569;font-size:13px">SpeedyEssays Support</p>
 </td></tr></table></td></tr></table></body></html>`;
 
-  return { subject: orderEmailSubject(kind, code), text, html };
+  return { text, html };
+}
+
+export function renderOrderEmail(message: OrderEmail, origin: string) {
+  return {
+    subject: orderEmailSubject(message.kind, message.code),
+    ...renderOrderEmailLayout(
+      message,
+      origin,
+      orderEmailTemplates[message.kind],
+    ),
+  };
+}
+
+export function renderCustomerEmailReply(
+  message: Omit<OrderEmail, "kind">,
+  origin: string,
+) {
+  return renderOrderEmailLayout(message, origin, {
+    heading: "A reply from SpeedyEssays Support",
+    body: "",
+    button: "Open your order",
+  });
 }
 
 type EmailConfig = NonNullable<ReturnType<typeof orderEmailConfig>>;
@@ -110,15 +132,20 @@ function gmailFailure(result: Awaited<ReturnType<typeof sendGmail>>) {
 export async function sendOrderEmail(
   config: EmailConfig,
   message: OrderEmail & { recipient: string; requestId: string },
+  recordThread?: (threadId: string, subject: string) => Promise<void>,
 ) {
   const { subject, text, html } = renderOrderEmail(message, config.origin);
-  const result = await sendGmail(config.sender, {
-    id: `${message.code}:${message.requestId}`,
-    to: message.recipient,
-    subject,
-    text,
-    html,
-  });
+  const result = await sendGmail(
+    config.sender,
+    {
+      id: `${message.code}:${message.requestId}`,
+      to: message.recipient,
+      subject,
+      text,
+      html,
+    },
+    recordThread && ((threadId) => recordThread(threadId, subject)),
+  );
   return result === "queued" ? result : gmailFailure(result);
 }
 

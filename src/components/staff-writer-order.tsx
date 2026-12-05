@@ -3,6 +3,7 @@ import { ArrowDownToLine, UsersRound } from "lucide-react";
 import { UnreadBadge } from "@/components/chat-indicators";
 import { LocalTime } from "@/components/local-time";
 import { StaffWriterAdjustments } from "@/components/staff-writer-finance";
+import { StaffWriterPrice } from "@/components/staff-writer-price";
 import { WriterChat } from "@/components/writer-chat";
 import { WriterDocuments } from "@/components/writer-documents";
 import { Badge } from "@/components/ui/badge";
@@ -140,6 +141,21 @@ export function StaffWriterOrder({
                   <span className="font-medium">Writer deadline</span>{" "}
                   <LocalTime at={assignment.deadline} />
                 </p>
+                {assignment.canMessage && (
+                  <div className="mt-3">
+                    <StaffWriterPrice
+                      key={assignment.id}
+                      assignmentId={assignment.id}
+                      currentCents={assignment.feeCents}
+                      onSaved={(price) => {
+                        setNotice(
+                          `Writer price updated to ${formatUSD(price / 100)}.`,
+                        );
+                        refresh();
+                      }}
+                    />
+                  </div>
+                )}
               </div>
               {data.releaseAllowed &&
                 (release ? (

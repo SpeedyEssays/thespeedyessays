@@ -183,7 +183,7 @@ export function writerDeclineMessage(writer: DecisionRecipient) {
     subject: "Your WritersWave application decision",
     heading: "Thank you for applying",
     description:
-      "Thank you for taking the time to apply to WritersWave. Support has reviewed your application and decided to decline it. Individual review details are confidential.",
+      "Thank you for taking the time to apply to WritersWave. The Editorial Team reviewed your application and decided to decline it. We’re sorry we can’t offer you a place at this time. Individual review details are confidential.",
     nextHeading: "You’re welcome to apply again in one year",
     nextSteps:
       "Writing skills develop over time. Practising how to structure an argument, support it with clear examples, and revise your work can help you prepare a stronger sample. Reply to this email if you need help applying again after one year.",

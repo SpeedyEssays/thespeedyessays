@@ -20,6 +20,7 @@ export function WriterChat({
   channel,
   sender,
   writable = true,
+  readOnlyNotice,
   markReadOnOpen,
   onRead,
 }: {
@@ -27,6 +28,7 @@ export function WriterChat({
   channel: WriterChannel;
   sender: "writer" | "staff" | "client";
   writable?: boolean;
+  readOnlyNotice?: string;
   markReadOnOpen?: boolean;
   onRead?: () => void;
 }) {
@@ -84,7 +86,7 @@ export function WriterChat({
           ? undefined
           : watching
             ? "Staff can review this conversation."
-            : "This conversation is read-only."
+            : (readOnlyNotice ?? "This conversation is read-only.")
       }
       markRead={watching ? undefined : markRead}
       markReadOnOpen={markReadOnOpen}

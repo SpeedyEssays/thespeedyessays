@@ -44,3 +44,18 @@ Cloudflare Worker logs and Apps Script **Executions** if delivery fails.
 Personal Gmail accounts allow 100 recipients per day through Apps Script. That
 allowance covers account and staff emails together. The site reports a quota
 error for staff sends and briefly retries account email jobs.
+
+## Connect customer email replies
+
+Open the existing Apps Script project owned by `info.speedypaper@gmail.com`.
+Replace [Code.gs](../../scripts/gmail-sender/Code.gs) and add the **Gmail API**
+service. The [manifest](../../scripts/gmail-sender/appsscript.json) lists the
+Gmail service and the permissions for reading conversations and sending mail.
+Run **checkCustomerInbox** in the editor and approve the requested Gmail access.
+Use **Deploy → Manage deployments → Edit → New version** on the existing web
+app so its URL and signing secret continue to work.
+
+Open **Staff portal → Email replies** after deploying the new version. Customer
+order emails sent through **Orders → Email customer** from then on will appear
+as Gmail threads. Select a thread to read its replies and respond. Gmail
+receives replies from the SpeedyEssays mailbox in the original conversation.

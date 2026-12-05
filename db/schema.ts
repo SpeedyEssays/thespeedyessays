@@ -536,6 +536,7 @@ export const writerAssignments = pgTable.withRLS('writer_assignments', {
   writerId: text('writer_id').notNull().references(() => writerProfiles.userId),
   assignedBy: text('assigned_by').notNull(),
   feeCents: integer('fee_cents').notNull(),
+  feeIncreaseCents: integer('fee_increase_cents').notNull().default(0),
   dueAt: timestamp('due_at', { withTimezone: true }).notNull(),
   assignedAt: timestamp('assigned_at', { withTimezone: true }).notNull().defaultNow(),
   releasedAt: timestamp('released_at', { withTimezone: true }),
@@ -548,6 +549,31 @@ export const writerAssignments = pgTable.withRLS('writer_assignments', {
   index('writer_assignments_by_writer').on(t.writerId, t.assignedAt.desc()),
   index('writer_assignments_open_deadline_idx').on(t.dueAt).where(sql`${t.releasedAt} is null and ${t.decision} = 'accepted'`),
   check('writer_assignments_fee_valid', sql`${t.feeCents} >= 0`),
+  check('writer_assignments_fee_increase_valid', sql`${t.feeIncreaseCents} >= 0`),
+])
+
+export const writerPriceIncreases = pgTable.withRLS('writer_price_increases', {
+  id: uuid().defaultRandom().primaryKey(),
+  requestId: uuid('request_id').notNull().unique(),
+  assignmentId: uuid('assignment_id').notNull().references(() => writerAssignments.id, { onDelete: 'cascade' }),
+  cents: integer().notNull(),
+  createdBy: text('created_by').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+}, (t) => [
+  index('writer_price_increases_assignment_idx').on(t.assignmentId),
+  check('writer_price_increases_cents_check', sql`${t.cents} > 0`),
+])
+
+export const supportOrderEmailThreads = pgTable.withRLS('support_order_email_threads', {
+  id: uuid().defaultRandom().primaryKey(),
+  orderId: integer('order_id').notNull().references(() => orders.id, { onDelete: 'cascade' }),
+  senderThreadId: text('sender_thread_id').notNull(),
+  recipient: text().notNull(),
+  subject: text().notNull(),
+  lastSentAt: timestamp('last_sent_at', { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+}, (t) => [
+  uniqueIndex('support_order_email_threads_conversation_key').on(t.orderId, t.senderThreadId, t.recipient),
+  index('support_order_email_threads_activity_idx').on(t.lastSentAt.desc(), t.id.desc()),
 ])
 
 export const writerFiles = pgTable.withRLS('writer_files', {

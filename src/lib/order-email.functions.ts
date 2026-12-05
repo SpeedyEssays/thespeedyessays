@@ -1,5 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
+import { sql } from "drizzle-orm";
 import { z } from "zod";
+import { getDb } from "../../db";
+import { supportOrderEmailThreads } from "../../db/schema";
 import { requireAdmin } from "./identity.functions";
 import {
   canSendDeliveryEmail,
@@ -60,12 +63,33 @@ export const notifyOrderCustomer = createServerFn({ method: "POST" })
     if (recipient !== data.expectedRecipient)
       return "recipient-changed" as const;
 
-    return sendOrderEmail(config, {
-      code: orderCode(order.id),
-      recipient,
-      kind: data.kind,
-      note: data.note,
-      supportName: context.user.supportName,
-      requestId: data.requestId,
-    });
+    return sendOrderEmail(
+      config,
+      {
+        code: orderCode(order.id),
+        recipient,
+        kind: data.kind,
+        note: data.note,
+        supportName: context.user.supportName,
+        requestId: data.requestId,
+      },
+      async (senderThreadId, subject) => {
+        await getDb()
+          .insert(supportOrderEmailThreads)
+          .values({
+            orderId: order.id,
+            senderThreadId,
+            recipient,
+            subject,
+          })
+          .onConflictDoUpdate({
+            target: [
+              supportOrderEmailThreads.orderId,
+              supportOrderEmailThreads.senderThreadId,
+              supportOrderEmailThreads.recipient,
+            ],
+            set: { lastSentAt: sql`clock_timestamp()` },
+          });
+      },
+    );
   });

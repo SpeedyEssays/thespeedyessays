@@ -21,8 +21,33 @@ const responseSchema = z.object({
     "busy",
     "unavailable",
   ]),
+  threadId: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,128}$/)
+    .optional(),
+  messages: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(128),
+        from: z.enum(["customer", "support"]),
+        at: z.iso.datetime(),
+        text: z.string().max(6000),
+      }),
+    )
+    .max(30)
+    .optional(),
 });
-type SenderRequest = { action: "check" } | (GmailMessage & { action: "send" });
+type InboxRequest =
+  | { action: "inbox-check" }
+  | { action: "inbox-thread"; threadId: string; to: string }
+  | (Omit<GmailMessage, "subject"> & {
+      action: "inbox-reply";
+      threadId: string;
+    });
+type SenderRequest =
+  | { action: "check" }
+  | (GmailMessage & { action: "send"; trackReplies?: true })
+  | InboxRequest;
 type SenderResult =
   | z.infer<typeof responseSchema>["status"]
   | "deployment-access"
@@ -32,6 +57,7 @@ type SenderResult =
   | "google-busy"
   | "timed-out"
   | "transport-error";
+type SenderReply = SenderResult | z.infer<typeof responseSchema>;
 
 export function appsScriptDeployment(value: string, allowWorkspace = false) {
   if (!URL.canParse(value)) return null;
@@ -86,7 +112,7 @@ async function senderRequest(
   config: SenderConfig,
   request: SenderRequest,
   signal: AbortSignal,
-): Promise<SenderResult> {
+): Promise<SenderReply> {
   let readingReply = false;
   try {
     const payload = JSON.stringify(request);
@@ -146,7 +172,7 @@ async function senderRequest(
     const body = await response.text();
     try {
       const result = responseSchema.safeParse(JSON.parse(body));
-      return result.data?.status ?? "invalid-reply";
+      return result.data ?? "invalid-reply";
     } catch {
       if (/script function not found:\s*doPost/i.test(body))
         return "deployment-missing";
@@ -164,19 +190,38 @@ async function senderRequest(
   }
 }
 
-export function sendGmail(config: SenderConfig, message: GmailMessage) {
-  return senderRequest(
+export function gmailResultStatus(reply: SenderReply): SenderResult {
+  return typeof reply === "string" ? reply : reply.status;
+}
+
+export function accessGmailInbox(config: SenderConfig, request: InboxRequest) {
+  return senderRequest(config, request, AbortSignal.timeout(25_000));
+}
+
+export async function sendGmail(
+  config: SenderConfig,
+  message: GmailMessage,
+  recordThread?: (threadId: string) => Promise<void>,
+) {
+  const reply = await senderRequest(
     config,
-    { action: "send", ...message },
+    { action: "send", ...message, ...(recordThread && { trackReplies: true }) },
     AbortSignal.timeout(25_000),
   );
+  if (typeof reply !== "string" && reply.status === "queued" && reply.threadId)
+    await recordThread?.(reply.threadId);
+  return gmailResultStatus(reply);
 }
 
 export async function checkGmail(config: SenderConfig) {
   const signal = AbortSignal.timeout(25_000);
-  const result = await senderRequest(config, { action: "check" }, signal);
+  const result = gmailResultStatus(
+    await senderRequest(config, { action: "check" }, signal),
+  );
   // Google may lose the one-time result URL. A fresh check cannot send mail.
   return result === "reply-missing" && !signal.aborted
-    ? senderRequest(config, { action: "check" }, signal)
+    ? gmailResultStatus(
+        await senderRequest(config, { action: "check" }, signal),
+      )
     : result;
 }

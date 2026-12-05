@@ -20,6 +20,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { handlePortalSessionError } from "@/lib/portal-toasts";
 import { useInboxData } from "@/lib/use-inbox-data";
 import { cn } from "@/lib/utils";
+import { writerGmailAddress } from "@/lib/writer-decision-email";
 import {
   advanceWriterAssessment,
   getWriterAssessment,
@@ -34,6 +35,7 @@ import {
   writerQuizPassScore,
 } from "@/lib/writer-assessment";
 import coffee from "./assets/application-review.webp";
+import decisionIllustration from "./assets/application-decision.webp";
 import { WriterBrand, WriterCopyright } from "./brand";
 import { WriterApplicationDocumentsStep } from "./application-documents";
 
@@ -248,14 +250,43 @@ export function WriterAssessment({ initial }: { initial: Assessment }) {
       break;
     case "declined":
       content = (
-        <section className={card}>
-          <h1 className="font-sans text-3xl font-bold tracking-tight">
-            Application reviewed
-          </h1>
-          <p className="mt-3 text-slate-700">
-            Support declined your application. Thank you for taking the time to
-            apply.
-          </p>
+        <section className="grid overflow-hidden rounded-2xl border border-indigo-100 bg-white shadow-sm md:grid-cols-[1.1fr_1fr]">
+          <div className="space-y-5 p-6 sm:p-9">
+            <Badge className="bg-indigo-100 text-indigo-950">
+              Application declined
+            </Badge>
+            <h1 className="text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl">
+              Thank you for applying
+            </h1>
+            <p className="leading-7 text-slate-700">
+              The WritersWave Editorial Team reviewed your application and
+              decided to decline it. We’re sorry we can’t offer you a place at
+              this time. Thank you for the work you put into your submission.
+            </p>
+            <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-4">
+              <h2 className="font-sans text-base font-semibold text-indigo-950">
+                You’re welcome to apply again in one year
+              </h2>
+              <p className="mt-1 leading-6 text-slate-700">
+                One year after this decision, email us to request a new
+                application. You can use the time to practise your research and
+                citation skills and prepare new writing samples.
+              </p>
+            </div>
+            <a
+              className="inline-block font-semibold text-indigo-800 underline underline-offset-4"
+              href={"mailto:" + writerGmailAddress}
+            >
+              Contact WritersWave
+            </a>
+          </div>
+          <img
+            src={decisionIllustration}
+            width={960}
+            height={720}
+            alt=""
+            className="max-h-72 h-full w-full bg-indigo-50 object-cover md:max-h-none"
+          />
         </section>
       );
       break;
