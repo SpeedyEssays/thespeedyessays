@@ -1,0 +1,341 @@
+@font-face {
+  font-family: "WritersWave Flags";
+  src: url("country-flag-emoji-polyfill/dist/TwemojiCountryFlags.woff2")
+    format("woff2");
+  font-display: swap;
+  unicode-range: U+1F1E6-1F1FF;
+}
+
+.ww-country-select {
+  font-family:
+    "WritersWave Flags", "Instrument Sans", ui-sans-serif, sans-serif;
+}
+
+.ww-auth,
+.ww-workspace {
+  --ww-ink: #17233a;
+  --ww-muted: #55647b;
+  --ww-purple: #493aa9;
+  --ww-accent: #c9baff;
+  color: var(--ww-ink);
+  font-family: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+}
+
+.ww-auth {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  min-height: 100svh;
+  background: #faf9fd;
+}
+
+.ww-auth-scene {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4rem;
+  padding: clamp(2rem, 5vw, 4.5rem);
+  background:
+    linear-gradient(124deg, #101927 1%, #131c30a8 48%, #11192c22 100%),
+    url("./assets/writing-studio.webp") 75% center / cover no-repeat #151f35;
+  color: #fff;
+}
+
+.ww-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7rem;
+  width: fit-content;
+  font-size: 1.35rem;
+  line-height: 1;
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  text-decoration: none;
+}
+
+.ww-mark {
+  display: grid;
+  place-items: center;
+  height: 2.45rem;
+  width: 2.45rem;
+  border: 1px solid #c4b0ff36;
+  border-radius: 0.8rem;
+  background: #6251bc;
+  color: white;
+}
+
+.ww-auth-scene .ww-brand-wave,
+.ww-workspace > header .ww-brand-wave {
+  color: var(--ww-accent);
+}
+.ww-mobile-brand .ww-brand-wave {
+  color: var(--ww-purple);
+}
+
+.ww-scene-copy {
+  max-width: 27rem;
+  margin: auto 0;
+}
+
+.ww-scene-title {
+  margin: 0 0 1.25rem;
+  font-family: "Fraunces", Georgia, serif;
+  font-size: clamp(3.1rem, 5.4vw, 5.8rem);
+  font-weight: 600;
+  letter-spacing: -0.055em;
+  line-height: 1.02;
+}
+
+.ww-scene-title + p {
+  max-width: 23rem;
+  color: #e3e8f3;
+  font-size: clamp(1rem, 1.5vw, 1.18rem);
+  line-height: 1.6;
+}
+
+.ww-auth-content {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  padding: clamp(1rem, 4.2vw, 4rem);
+}
+
+.ww-auth-card {
+  width: min(100%, 30rem);
+  padding: clamp(1.35rem, 3.5vw, 2.65rem);
+  border: 1px solid #e4e0ed;
+  border-radius: 1.65rem;
+  background: #fff;
+  box-shadow:
+    0 20px 60px #2924510a,
+    0 2px 3px #29245109;
+}
+
+.ww-auth-card h1 {
+  font:
+    700 clamp(1.9rem, 3.3vw, 2.75rem) / 1.13 "Instrument Sans",
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.055em;
+}
+
+.ww-auth-description {
+  margin: 0.65rem 0 1.65rem;
+  color: var(--ww-muted);
+  line-height: 1.55;
+}
+.ww-auth-form {
+  display: grid;
+  gap: 1.05rem;
+}
+.ww-field {
+  display: grid;
+  gap: 0.45rem;
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+.ww-password {
+  position: relative;
+}
+.ww-field input {
+  display: block;
+  width: 100%;
+  height: 3.1rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid #d5d8e4;
+  border-radius: 0.7rem;
+  background: #fcfbff;
+  font-size: 1rem;
+  font-weight: 450;
+}
+.ww-field input::placeholder {
+  color: #68748a;
+}
+.ww-password input {
+  padding-right: 3rem;
+}
+.ww-password button {
+  position: absolute;
+  inset: 0.25rem 0.25rem 0.25rem auto;
+  display: grid;
+  width: 2.7rem;
+  place-items: center;
+  border-radius: 0.5rem;
+  color: var(--ww-muted);
+  cursor: pointer;
+}
+.ww-password button:hover {
+  background: #f0edf8;
+}
+.ww-password-label {
+  display: flex;
+  gap: 0.6rem;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.ww-auth a:not(.ww-brand) {
+  color: var(--ww-purple);
+  font-weight: 650;
+  text-underline-offset: 0.22em;
+}
+.ww-auth a:not(.ww-brand):hover {
+  text-decoration: underline;
+}
+.ww-auth :is(a, input, button):focus-visible,
+.ww-workspace .ww-brand:focus-visible {
+  outline: 2px solid #745bd5;
+  outline-offset: 3px;
+}
+
+.ww-primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  min-height: 3.15rem;
+  width: 100%;
+  padding: 0.65rem 1rem;
+  margin-top: 0.4rem;
+  border-radius: 0.7rem;
+  background: var(--ww-purple);
+  color: white;
+  font-size: 1rem;
+  font-weight: 750;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.ww-primary:hover {
+  background: #352781;
+}
+.ww-primary:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+.ww-return {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 1.1rem;
+  font-size: 0.875rem;
+}
+.ww-auth-links {
+  display: grid;
+  justify-items: center;
+  gap: 0.55rem;
+  margin-top: 1.35rem;
+  text-align: center;
+  color: var(--ww-muted);
+  font-size: 0.9rem;
+}
+.ww-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.85rem;
+  border-radius: 0.65rem;
+  margin-bottom: 1rem;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.ww-alert svg {
+  flex: none;
+  margin-top: 0.08rem;
+}
+.ww-alert-error {
+  background: #fdf0f0;
+  color: #952522;
+}
+.ww-alert-success {
+  background: #e9f7ef;
+  color: #236342;
+}
+.ww-auth-icon {
+  display: grid;
+  width: 2.9rem;
+  height: 2.9rem;
+  place-items: center;
+  border-radius: 0.85rem;
+  margin-bottom: 1rem;
+  color: var(--ww-purple);
+  background: #f1edfc;
+}
+.ww-mobile-brand {
+  display: none;
+}
+
+.ww-workspace {
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  color: #172342;
+  background: #f5f6fb;
+}
+.ww-workspace > main {
+  flex: 1;
+  width: 100%;
+}
+.ww-copyright {
+  padding: 1.25rem 1rem;
+  border-top: 1px solid #e2e5ee;
+  color: #53627c;
+  background: #fff;
+  text-align: center;
+  font-size: 0.75rem;
+}
+.ww-auth > .ww-copyright {
+  grid-column: 1 / -1;
+}
+.ww-workspace .ww-cover {
+  background:
+    linear-gradient(90deg, #131d36 0%, #182543 53%, #293658a0 100%),
+    url("./assets/writing-studio.webp") right 55% / cover no-repeat #131d36;
+}
+.ww-workspace > header {
+  background: #151f37;
+  color: white;
+}
+@media (max-width: 640px) {
+  .ww-workspace > .ww-copyright {
+    padding-bottom: 4.5rem;
+  }
+}
+.ww-workspace .ww-workspace-title {
+  font-family: "Fraunces", Georgia, serif;
+  letter-spacing: -0.04em;
+}
+
+@media (max-width: 740px) {
+  .ww-auth {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ww-auth-scene {
+    display: none;
+  }
+  .ww-auth-content {
+    align-content: start;
+    padding: 1.4rem 1rem 2rem;
+    background:
+      linear-gradient(#181f33ce 0 7.6rem, #faf9fd 7.6rem),
+      url("./assets/writing-studio.webp") right top / 100% auto no-repeat
+        #faf9fd;
+  }
+  .ww-mobile-brand {
+    display: block;
+    width: min(100%, 30rem);
+    color: white;
+    margin: 0.2rem 0 1.4rem;
+  }
+  .ww-mobile-brand .ww-brand-wave {
+    color: var(--ww-accent);
+  }
+  .ww-auth-card {
+    border-radius: 1.2rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ww-primary {
+    transition: none;
+  }
+}

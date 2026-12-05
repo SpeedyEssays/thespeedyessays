@@ -8,12 +8,22 @@ import {
   TriangleAlertIcon,
 } from 'lucide-react'
 import { Toaster as Sonner, type ToasterProps } from 'sonner'
+import { useEffect } from 'react'
+import { showPendingPortalSuccess } from '@/lib/portal-toasts'
 
 const Toaster = ({ ...props }: ToasterProps) => {
+  useEffect(showPendingPortalSuccess, [])
   return (
     <Sonner
       theme="light"
-      className="toaster group"
+      position="bottom-left"
+      closeButton
+      richColors
+      duration={5000}
+      expand
+      gap={6}
+      visibleToasts={6}
+      className="toaster"
       icons={{
         success: <CircleCheckIcon className="size-4" />,
         info: <InfoIcon className="size-4" />,
@@ -23,12 +33,26 @@ const Toaster = ({ ...props }: ToasterProps) => {
       }}
       style={
         {
-          '--normal-bg': 'var(--popover)',
-          '--normal-text': 'var(--popover-foreground)',
-          '--normal-border': 'var(--border)',
-          '--border-radius': 'var(--radius)',
+          '--width': '320px',
+          '--normal-bg': '#f7d444',
+          '--normal-text': '#302100',
+          '--normal-border': '#d0a82d',
+          '--info-bg': 'var(--normal-bg)',
+          '--info-text': 'var(--normal-text)',
+          '--info-border': 'var(--normal-border)',
+          '--warning-bg': 'var(--normal-bg)',
+          '--warning-text': 'var(--normal-text)',
+          '--warning-border': 'var(--normal-border)',
+          '--success-bg': '#237a09',
+          '--success-text': '#ffffff',
+          '--success-border': '#1e6908',
+          '--error-bg': '#ad3028',
+          '--error-text': '#ffffff',
+          '--error-border': '#8c281e',
+          '--border-radius': '5px',
         } as React.CSSProperties
       }
+      toastOptions={{ style: { padding: '12px 30px 12px 13px' } }}
       {...props}
     />
   )
