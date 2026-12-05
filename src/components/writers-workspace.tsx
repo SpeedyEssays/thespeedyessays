@@ -1,7 +1,6 @@
 import {
   lazy,
   Suspense,
-  type ComponentProps,
   type ReactNode,
   useCallback,
   useEffect,
@@ -13,22 +12,9 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
   ArrowUpRight,
-  BookOpenText,
-  BriefcaseBusiness,
-  ChevronDown,
-  ChevronRight,
-  CircleUserRound,
-  ClipboardList,
-  Clock3,
   RefreshCw,
-  RotateCcw,
-  Scale,
-  Headphones,
-  Megaphone,
-  MessageSquare,
   Search,
   Star,
-  Wallet,
   Waves,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -52,6 +38,10 @@ import { WriterProfile } from "@/components/writer-settings";
 import { WriterFinancialOverview } from "@/components/writer-financial-overview";
 import { WriterLegal } from "@/components/writer-legal";
 import { WriterDashboardBar } from "@/components/writer-dashboard-bar";
+import {
+  WriterDashboardNav,
+  writerWorkspaceNavLabel,
+} from "@/components/writer-dashboard-nav";
 import { WriterSupportWidget } from "@/components/writer-support";
 import { formatDeadlineDistance } from "@/lib/order-deadline";
 import {
@@ -62,7 +52,6 @@ import { handlePortalSessionError } from "@/lib/portal-toasts";
 import {
   defaultWriterGuideTopic,
   writerGuideTopicIds,
-  writerGuideTopics,
 } from "@/lib/writer-guide-topics";
 import { writersWaveDeployment } from "@/lib/supabase-config";
 import {
@@ -122,20 +111,6 @@ type Work = NonNullable<Workspace["work"]>;
 type Order = Work["assigned"][number];
 type View = (typeof views)[number];
 
-const navigation = [
-  { view: "available", label: "Available orders", Icon: BriefcaseBusiness },
-  { view: "in-progress", label: "In progress", Icon: Clock3 },
-  { view: "revision", label: "On revision", Icon: RotateCcw },
-  { view: "assignments", label: "My orders", Icon: ClipboardList },
-  { view: "messages", label: "Messages", Icon: MessageSquare },
-  { view: "announcements", label: "Announcements", Icon: Megaphone },
-  { view: "feedback", label: "Feedback", Icon: Star },
-  { view: "earnings", label: "Financial overview", Icon: Wallet },
-  { view: "guide", label: "Writing Guide", Icon: BookOpenText },
-  { view: "legal", label: "Legal", Icon: Scale },
-  { view: "profile", label: "Profile", Icon: CircleUserRound },
-] as const;
-
 export function WritersWorkspace({
   initial,
   signedIn,
@@ -192,9 +167,6 @@ export function WritersWorkspace({
       handlePortalSessionError(new Error(writerVerificationRequired));
   }, [sessionBlocked, verificationRequired]);
   const [supportOpen, setSupportOpen] = useState(false);
-  const [guideMenuOpen, setGuideMenuOpen] = useState<boolean | null>(null);
-  const guideMenuId = useId();
-  const guideExpanded = guideMenuOpen ?? activeView === "guide";
   const navigate = useNavigate();
   const seenOffers = useRef<Set<string> | null>(null);
   useEffect(() => {
@@ -369,121 +341,29 @@ export function WritersWorkspace({
   };
 
   return (
-    <WriterShell
-      dashboard={{
-        name: workspace.account.name,
-        writerNumber: workspace.account.writerNumber,
-        status: workspace.account.status,
-        balanceCents: work.balanceCents,
-        rating: work.rating15.average,
-        decisions: work.offerDecisions30,
-      }}
-    >
-      <div className="ww-dashboard-grid">
-        <aside className="ww-dashboard-sidebar">
-          <div className="ww-dashboard-navigation">
-            <nav aria-label="Writer workspace" className="ww-dashboard-nav">
-              {navigation.map(({ view: destination, label, Icon }) => {
-                const isGuide = destination === "guide";
-                const count = counts[destination];
-                return (
-                  <div className="ww-nav-item" key={destination}>
-                    <div className="ww-nav-row">
-                      <Link
-                        to="/writers"
-                        search={
-                          isGuide
-                            ? { view: destination, guide }
-                            : { view: destination }
-                        }
-                        aria-current={
-                          activeView === destination ? "page" : undefined
-                        }
-                        aria-label={
-                          destination === "messages" && count
-                            ? `Messages, ${count} notifications`
-                            : undefined
-                        }
-                        className="ww-nav-link"
-                        onClick={
-                          isGuide ? () => setGuideMenuOpen(true) : undefined
-                        }
-                      >
-                        <Icon className="size-4 shrink-0" aria-hidden="true" />
-                        <span className="flex-1">{label}</span>
-                        {count !== undefined && (
-                          <span
-                            className={cn(
-                              "ww-nav-count",
-                              count > 0 && "ww-nav-count-active",
-                            )}
-                          >
-                            {count}
-                          </span>
-                        )}
-                      </Link>
-                      {isGuide && (
-                        <button
-                          type="button"
-                          className="ww-guide-toggle"
-                          aria-expanded={guideExpanded}
-                          aria-controls={guideMenuId}
-                          aria-label={
-                            guideExpanded
-                              ? "Collapse Writing Guide topics"
-                              : "Expand Writing Guide topics"
-                          }
-                          onClick={() => setGuideMenuOpen(!guideExpanded)}
-                        >
-                          <ChevronDown
-                            className={cn(
-                              "size-3.5",
-                              guideExpanded && "rotate-180",
-                            )}
-                            aria-hidden="true"
-                          />
-                        </button>
-                      )}
-                    </div>
-                    {isGuide && (
-                      <ul
-                        id={guideMenuId}
-                        className="ww-guide-topic-menu"
-                        hidden={!guideExpanded}
-                      >
-                        {writerGuideTopicIds.map((topic) => (
-                          <li key={topic}>
-                            <Link
-                              to="/writers"
-                              search={{ view: "guide", guide: topic }}
-                              aria-current={
-                                activeView === "guide" && guide === topic
-                                  ? "page"
-                                  : undefined
-                              }
-                            >
-                              {writerGuideTopics[topic]}
-                            </Link>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                );
-              })}
-            </nav>
-            <button
-              type="button"
-              className="ww-dashboard-support"
-              onClick={() => setSupportOpen(true)}
-            >
-              <Headphones className="size-4" aria-hidden="true" />
-              Writer Support
-              <ChevronRight className="ml-auto size-4" aria-hidden="true" />
-            </button>
-          </div>
-        </aside>
-        <div className="ww-dashboard-content">
+    <div className="ww-workspace ww-dashboard">
+      <a className="ww-skip-link" href="#writer-workspace-main">
+        Skip to workspace content
+      </a>
+      <WriterDashboardNav
+        activeView={activeView}
+        guide={guide}
+        counts={counts}
+        onSupport={() => setSupportOpen(true)}
+      />
+      <div className="ww-dashboard-body">
+        <WriterDashboardBar
+          name={workspace.account.name}
+          writerNumber={workspace.account.writerNumber}
+          status={workspace.account.status}
+          balanceCents={work.balanceCents}
+          rating={work.rating30.average}
+        />
+        <main
+          className="ww-dashboard-main"
+          id="writer-workspace-main"
+          tabIndex={-1}
+        >
           {error && (
             <p
               role="status"
@@ -500,7 +380,7 @@ export function WritersWorkspace({
                 className="inline-flex items-center gap-2 text-sm font-semibold text-indigo-800 hover:underline"
               >
                 <ArrowLeft className="size-4" aria-hidden="true" />{" "}
-                {navigation.find((item) => item.view === activeView)?.label}
+                {writerWorkspaceNavLabel(activeView)}
               </Link>
               <WriterOrder
                 key={order}
@@ -646,10 +526,11 @@ export function WritersWorkspace({
               )}
             </>
           )}
-        </div>
+        </main>
+        <WriterCopyright />
       </div>
       <WriterSupportWidget open={supportOpen} onOpenChange={setSupportOpen} />
-    </WriterShell>
+    </div>
   );
 }
 
@@ -989,52 +870,40 @@ function WriterFeedback({
 
 function WriterShell({
   children,
-  dashboard,
   name,
   signedIn,
   writerNumber,
 }: {
   children: ReactNode;
-  dashboard?: ComponentProps<typeof WriterDashboardBar>;
   name?: string;
   signedIn?: boolean;
   writerNumber?: number | null;
 }) {
   return (
-    <div className={cn("ww-workspace", dashboard && "ww-dashboard")}>
+    <div className="ww-workspace">
       <header>
-        {dashboard ? (
-          <WriterDashboardBar {...dashboard} />
-        ) : (
-          <div className="mx-auto flex min-h-20 max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-4 sm:px-7">
-            <WriterBrand href="/writers" />
-            {signedIn && (
-              <div className="flex items-center gap-3 text-sm">
-                {name && (
-                  <div className="text-right text-slate-100">
-                    <p className="max-w-28 truncate font-medium sm:max-w-48">
-                      {name}
+        <div className="mx-auto flex min-h-20 max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-4 sm:px-7">
+          <WriterBrand href="/writers" />
+          {signedIn && (
+            <div className="flex items-center gap-3 text-sm">
+              {name && (
+                <div className="text-right text-slate-100">
+                  <p className="max-w-28 truncate font-medium sm:max-w-48">
+                    {name}
+                  </p>
+                  {writerNumber != null && (
+                    <p className="text-xs text-slate-300">
+                      Writer ID: {writerDisplayId(writerNumber)}
                     </p>
-                    {writerNumber != null && (
-                      <p className="text-xs text-slate-300">
-                        Writer ID: {writerDisplayId(writerNumber)}
-                      </p>
-                    )}
-                  </div>
-                )}
-                <SignOut />
-              </div>
-            )}
-          </div>
-        )}
+                  )}
+                </div>
+              )}
+              <SignOut />
+            </div>
+          )}
+        </div>
       </header>
-      <main
-        className={
-          dashboard
-            ? "ww-dashboard-main"
-            : "mx-auto max-w-[88rem] px-4 pt-5 pb-20 sm:px-7 sm:pt-7"
-        }
-      >
+      <main className="mx-auto max-w-[88rem] px-4 pt-5 pb-20 sm:px-7 sm:pt-7">
         {children}
       </main>
       <WriterCopyright />
@@ -1058,6 +927,8 @@ function OrderList({
   refreshing: boolean;
 }) {
   const now = useOrderClock();
+  const titleId = useId();
+  const Title = stage ? "h2" : "h1";
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
   const query = search.trim().toLowerCase();
@@ -1074,109 +945,102 @@ function OrderList({
   const displayed = filtered.slice(current * size, (current + 1) * size);
 
   return (
-    <section className="ww-order-list">
-      <div className="ww-order-list-tools">
-        <div>
-          <h1 className="font-sans text-[1.4rem] font-bold tracking-tight">
-            {title}
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            {filtered.length} {filtered.length === 1 ? "order" : "orders"}
-          </p>
-        </div>
-        <div className="flex w-full flex-wrap items-end gap-2 sm:w-auto">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onRefresh}
-            disabled={refreshing}
-            aria-busy={refreshing}
-          >
-            <RefreshCw
-              aria-hidden="true"
-              className={refreshing ? "motion-safe:animate-spin" : undefined}
-            />
-            {refreshing ? "Refreshing…" : "Refresh orders"}
-          </Button>
-          <label className="grid gap-1 text-xs font-semibold text-slate-700">
-            Orders per page
-            <select
-              value={size}
-              onChange={(event) => {
-                setSize(Number(event.target.value));
-                setPage(0);
-              }}
-              className="h-9 rounded-md border bg-white px-2 text-sm"
-            >
-              {[20, 30, 50, 100].map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="relative min-w-40 flex-1 sm:w-56">
+    <section className="ww-order-list" aria-labelledby={titleId}>
+      <div className="ww-order-list-heading">
+        <Title
+          id={titleId}
+          className={stage ? "ww-order-stage-heading" : "ww-page-heading"}
+        >
+          {title}
+        </Title>
+        <p>
+          {filtered.length} {filtered.length === 1 ? "order" : "orders"}
+        </p>
+      </div>
+      <div className="ww-order-tools">
+        <label className="ww-order-search">
+          <span>Search orders</span>
+          <span className="relative block">
             <Search
-              className="pointer-events-none absolute top-2.5 left-3 size-4 text-slate-500"
+              className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-slate-500"
               aria-hidden="true"
             />
             <Input
               type="search"
-              aria-label="Filter orders"
-              placeholder="Search order, topic, or subject"
-              className="pl-9"
+              placeholder="Order number, topic, or subject"
+              className="h-11 bg-white pl-10"
               value={search}
               onChange={(event) => {
                 setSearch(event.target.value);
                 setPage(0);
               }}
             />
-          </div>
-        </div>
+          </span>
+        </label>
+        <label className="ww-order-page-size">
+          <span>Orders per page</span>
+          <select
+            value={size}
+            onChange={(event) => {
+              setSize(Number(event.target.value));
+              setPage(0);
+            }}
+            className="h-11 rounded-md border bg-white px-3 text-sm"
+          >
+            {[20, 30, 50, 100].map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Button
+          type="button"
+          variant="outline"
+          className="ww-order-refresh h-11 bg-white"
+          onClick={onRefresh}
+          disabled={refreshing}
+          aria-busy={refreshing}
+        >
+          <RefreshCw
+            aria-hidden="true"
+            className={refreshing ? "motion-safe:animate-spin" : undefined}
+          />
+          {refreshing ? "Refreshing…" : "Refresh orders"}
+        </Button>
       </div>
-      <div className="ww-order-grid">
-        <Table aria-label={title} containerProps={{ tabIndex: 0 }}>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Order</TableHead>
-              <TableHead>Topic</TableHead>
-              <TableHead>Price</TableHead>
-              <TableHead>Deadline</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {displayed.length === 0 && (
-              <TableRow>
-                <TableCell
-                  colSpan={4}
-                  className="py-10 text-center text-slate-500"
-                >
-                  {query
-                    ? "No orders match your search."
-                    : "There are no orders here yet."}
-                </TableCell>
-              </TableRow>
-            )}
-            {displayed.map((row) => (
-              <TableRow key={row.assignmentId ?? row.code}>
-                <TableCell className="py-3 font-semibold text-indigo-800">
+      {displayed.length ? (
+        <ul className="ww-order-results" role="list" aria-labelledby={titleId}>
+          {displayed.map((row) => {
+            const terminalStatus =
+              row.stage === "delivered" ||
+              row.stage === "approved" ||
+              row.stage === "closed"
+                ? writerOrderTabLabels[row.stage]
+                : null;
+            const topic = row.topic || assignmentTypeLabel(row.type);
+            const description = (
+              <span className="ww-order-description">
+                <span className="ww-order-code">{row.code}</span>
+                <span className="ww-order-topic">{topic}</span>
+              </span>
+            );
+            return (
+              <li className="ww-order-card" key={row.assignmentId ?? row.code}>
+                <div className="ww-order-details">
                   {row.stage === "closed" ? (
-                    row.code
+                    description
                   ) : (
                     <Link
                       to="/writers"
                       search={{ view, stage, order: row.code }}
-                      className="inline-flex items-center gap-1 hover:underline"
+                      className="ww-order-link"
                     >
-                      {row.code} <ArrowUpRight className="size-3.5" />
+                      {description}
+                      <ArrowUpRight size={18} aria-hidden="true" />
                     </Link>
                   )}
-                </TableCell>
-                <TableCell className="max-w-64 min-w-40 whitespace-normal sm:max-w-md">
-                  <p className="break-words font-medium">
-                    {row.topic || assignmentTypeLabel(row.type)}
-                  </p>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">
+                  <p className="ww-order-meta">
                     <span className="ww-order-subject">{row.subject}</span>
                     <span>
                       {formatOrderLength(
@@ -1185,31 +1049,41 @@ function OrderList({
                         row.slideCount,
                       )}
                     </span>
+                  </p>
+                </div>
+                <dl className="ww-order-summary">
+                  <div>
+                    <dt>Price</dt>
+                    <dd>{formatUSD(row.feeCents / 100)}</dd>
                   </div>
-                </TableCell>
-                <TableCell className="font-semibold tabular-nums">
-                  {formatUSD(row.feeCents / 100)}
-                </TableCell>
-                <TableCell className="text-sm text-slate-600">
-                  {row.writerDeadline &&
-                  row.stage &&
-                  ["delivered", "approved", "closed"].includes(row.stage) ? (
-                    writerOrderTabLabels[row.stage]
-                  ) : row.writerDeadline ? (
-                    <WriterDue at={row.writerDeadline} now={now} />
-                  ) : row.overdue ? (
-                    <span className="font-semibold text-red-700">Overdue</span>
-                  ) : (
-                    formatDeadlineDistance(row.turnaroundMs ?? 0)
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
+                  <div>
+                    <dt>{terminalStatus ? "Status" : "Deadline"}</dt>
+                    <dd>
+                      {terminalStatus ? (
+                        terminalStatus
+                      ) : row.writerDeadline ? (
+                        <WriterDue at={row.writerDeadline} now={now} />
+                      ) : row.overdue ? (
+                        <span className="text-red-700">Overdue</span>
+                      ) : (
+                        formatDeadlineDistance(row.turnaroundMs ?? 0)
+                      )}
+                    </dd>
+                  </div>
+                </dl>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="ww-order-empty" role="status">
+          {query
+            ? "No orders match your search."
+            : "There are no orders here yet."}
+        </p>
+      )}
       {filtered.length > size && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-3 text-sm text-slate-600">
+        <div className="ww-order-pagination">
           <p>
             Showing {current * size + 1}–
             {Math.min(filtered.length, (current + 1) * size)} of{" "}

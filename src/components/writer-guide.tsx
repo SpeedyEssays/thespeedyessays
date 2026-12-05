@@ -15,12 +15,7 @@ export default function WriterGuide({ topic }: { topic: WriterGuideTopic }) {
   return (
     <section className="ww-guide" aria-labelledby={titleId}>
       <div className="ww-guide-heading">
-        <h1
-          id={titleId}
-          className="font-sans text-[1.4rem] font-bold tracking-tight"
-        >
-          Writing Guide
-        </h1>
+        <h1 id={titleId}>Writing Guide</h1>
         <label className="ww-guide-picker">
           <span>Topic</span>
           <select

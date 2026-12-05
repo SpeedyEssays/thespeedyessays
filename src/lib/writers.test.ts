@@ -13,8 +13,7 @@ import {
   assignedWriterDeadline,
   greetWriter,
   writerFeeCents,
-  writerOfferDecisions30,
-  writerRating,
+  writerRating30,
   writerOrderTab,
   writerTurnaroundMs,
 } from "./writers";
@@ -207,47 +206,14 @@ it.each([
 );
 
 describe("WritersWave feedback and messages", () => {
-  it("averages the requested set of recent rated orders and keeps zero ratings", () => {
-    expect(writerRating([], 15)).toEqual({ count: 0, average: null });
-    expect(writerRating([5], 15)).toEqual({ count: 1, average: 5 });
-    expect(writerRating([1, 5], 15)).toEqual({ count: 2, average: 3 });
-    expect(writerRating([...Array<number>(14).fill(5), 0, 1], 15)).toEqual({
-      count: 15,
-      average: 70 / 15,
-    });
-    expect(writerRating([...Array<number>(29).fill(5), 0, 1], 30)).toEqual({
+  it("averages up to 30 recent rated orders and keeps zero ratings", () => {
+    expect(writerRating30([])).toEqual({ count: 0, average: null });
+    expect(writerRating30([5])).toEqual({ count: 1, average: 5 });
+    expect(writerRating30([1, 5])).toEqual({ count: 2, average: 3 });
+    expect(writerRating30([...Array<number>(29).fill(5), 0, 1])).toEqual({
       count: 30,
       average: 145 / 30,
     });
-  });
-
-  it("counts only offer decisions recorded in the last 30 days", () => {
-    expect(
-      writerOfferDecisions30(
-        [
-          { decision: "accepted", decidedAt: now },
-          {
-            decision: "accepted",
-            decidedAt: new Date("2026-11-02T09:00:00.000Z"),
-          },
-          {
-            decision: "rejected",
-            decidedAt: new Date("2026-11-11T10:00:00.000Z"),
-          },
-          {
-            decision: "rejected",
-            decidedAt: new Date("2026-11-02T08:59:59.000Z"),
-          },
-          { decision: "offered", decidedAt: null },
-          { decision: "accepted", decidedAt: null },
-          {
-            decision: "accepted",
-            decidedAt: new Date("2026-12-03T09:00:00.000Z"),
-          },
-        ],
-        now,
-      ),
-    ).toEqual({ accepted: 2, rejected: 1 });
   });
 
   it("adds a single Dear Writer greeting to Support replies", () => {

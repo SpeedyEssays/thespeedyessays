@@ -59,13 +59,11 @@ const initial: Awaited<ReturnType<typeof getWriterWorkspace>> = {
     announcements: [],
     balanceCents: 8_300,
     deliveredCents: 0,
-    rating15: { count: 15, average: 4.6 },
     rating30: { count: 30, average: 4.5 },
-    offerDecisions30: { accepted: 12, rejected: 2 },
   },
 };
 
-it("puts live account metrics in the header and navigates the Writing Guide above Legal", async () => {
+it("shows Rating 30 in the header and navigates the Writing Guide above Legal", async () => {
   const user = userEvent.setup();
   const root = createRootRoute({ component: Outlet });
   const route = createRoute({
@@ -90,15 +88,19 @@ it("puts live account metrics in the header and navigates the Writing Guide abov
     within(header).getByRole("link", { name: /USD\s83\.00/ }),
   ).toBeInTheDocument();
   expect(
-    within(header).getByRole("link", { name: "4.6 / 5" }),
+    within(header).getByRole("link", { name: "4.5 / 5" }),
   ).toBeInTheDocument();
+  expect(within(header).getByText("Rating 30")).toBeInTheDocument();
   expect(
-    within(header).getByText("12 accepted and 2 rejected"),
-  ).toBeInTheDocument();
+    within(header).queryByText(/Rating 15|A30\/R30/),
+  ).not.toBeInTheDocument();
   expect(screen.getAllByText("Welcome, Taylor Reed")).toHaveLength(1);
+  const orderList = screen.getByRole("list", { name: "Available orders" });
   expect(
-    screen.getByRole("table", { name: "Available orders" }),
-  ).toBeInTheDocument();
+    within(orderList).getByRole("link", { name: /SE-48023.*Urban transport/ }),
+  ).toHaveAttribute("href", expect.stringContaining("order=SE-48023"));
+  expect(within(orderList).getByText("Price")).toBeInTheDocument();
+  expect(within(orderList).getByText("Deadline")).toBeInTheDocument();
 
   const navigation = screen.getByRole("navigation", {
     name: "Writer workspace",
@@ -145,5 +147,15 @@ it("puts live account metrics in the header and navigates the Writing Guide abov
   );
   expect(
     within(navigation).queryByRole("link", { name: "Presentation tips" }),
+  ).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "Menu" }));
+  const menu = screen.getByRole("dialog", { name: "Writer workspace" });
+  await user.click(within(menu).getByRole("link", { name: "Feedback" }));
+  expect(
+    await screen.findByRole("heading", { name: "Feedback", level: 1 }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("dialog", { name: "Writer workspace" }),
   ).not.toBeInTheDocument();
 });

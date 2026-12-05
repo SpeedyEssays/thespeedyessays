@@ -50,35 +50,14 @@ export const writerTicketLabels: Record<WriterTicketCategory, string> = {
   "writer-manager": "Writer Manager",
 };
 
-export function writerRating(ratings: readonly number[], limit: 15 | 30) {
-  const recent = ratings.slice(0, limit);
+export function writerRating30(ratings: readonly number[]) {
+  const recent = ratings.slice(0, 30);
   return {
     count: recent.length,
     average: recent.length
       ? recent.reduce((sum, rating) => sum + rating, 0) / recent.length
       : null,
   };
-}
-
-export function writerOfferDecisions30(
-  assignments: ReadonlyArray<{
-    decision: WriterDecision;
-    decidedAt: Date | null;
-  }>,
-  now: Date,
-) {
-  const latest = now.getTime();
-  const cutoff = latest - 30 * 24 * 60 * 60 * 1_000;
-  let accepted = 0;
-  let rejected = 0;
-  for (const { decision, decidedAt } of assignments) {
-    if (!decidedAt) continue;
-    const time = decidedAt.getTime();
-    if (!(time >= cutoff && time <= latest)) continue;
-    if (decision === "accepted") accepted++;
-    if (decision === "rejected") rejected++;
-  }
-  return { accepted, rejected };
 }
 
 export const writerGreeting = "Dear Writer,";

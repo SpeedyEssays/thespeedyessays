@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
+import { ArrowUpRight, Star, Wallet } from "lucide-react";
 import { SignOut } from "@/components/sign-out";
 import { writerDisplayId, type WriterStatus } from "@/lib/writers";
-import { WriterBrand } from "../../writerswave/brand";
 
 const statusLabels: Record<WriterStatus, string> = {
   active: "Active",
@@ -21,14 +21,12 @@ export function WriterDashboardBar({
   status,
   balanceCents,
   rating,
-  decisions,
 }: {
   name: string;
   writerNumber: number | null;
   status: WriterStatus;
   balanceCents: number;
   rating: number | null;
-  decisions: { accepted: number; rejected: number };
 }) {
   const initials = name
     .trim()
@@ -39,97 +37,66 @@ export function WriterDashboardBar({
     .toUpperCase();
 
   return (
-    <div className="ww-dashboard-bar">
-      <div className="ww-dashboard-brand">
-        <WriterBrand href="/writers" />
-      </div>
-      <dl className="ww-dashboard-metrics" aria-label="Writer account summary">
-        <div className="ww-dashboard-metric">
-          <dt>Status</dt>
-          <dd>
-            <span className="ww-summary-pill ww-summary-status">
+    <header className="ww-account-bar">
+      <Link
+        to="/writers"
+        search={{ view: "profile" }}
+        className="ww-account-profile"
+      >
+        <span className="ww-account-avatar" aria-hidden="true">
+          {initials || "W"}
+        </span>
+        <span className="ww-account-identity">
+          <span className="ww-account-name">Welcome, {name}</span>
+          <span className="ww-account-meta">
+            {writerNumber !== null && (
+              <span>Writer ID {writerDisplayId(writerNumber)}</span>
+            )}
+            <span className="ww-account-status" data-status={status}>
+              <span className="sr-only">Account status </span>
               {statusLabels[status]}
             </span>
-          </dd>
-        </div>
-        <div className="ww-dashboard-metric">
-          <dt>Balance</dt>
+          </span>
+        </span>
+      </Link>
+      <dl className="ww-account-metrics" aria-label="Writer account summary">
+        <div className="ww-account-metric">
+          <dt>
+            <Wallet size={17} aria-hidden="true" />
+            Balance
+          </dt>
           <dd>
             <Link
               to="/writers"
               search={{ view: "earnings" }}
-              className="ww-summary-pill ww-summary-balance"
               title="Open financial overview"
             >
               {usd.format(balanceCents / 100)}
+              <ArrowUpRight size={15} aria-hidden="true" />
             </Link>
           </dd>
         </div>
-        <div className="ww-dashboard-metric">
-          <dt title="Average of your 15 most recent rated orders">Rating 15</dt>
+        <div className="ww-account-metric">
+          <dt title="Average of your 30 most recent rated orders">
+            <Star size={17} aria-hidden="true" />
+            Rating 30
+          </dt>
           <dd>
             <Link
               to="/writers"
               search={{ view: "feedback" }}
-              className="ww-summary-pill ww-summary-rating"
-              title={rating === null ? "No rated orders yet" : "Open feedback"}
+              title="Open feedback"
+              className={rating === null ? "ww-rating-empty" : undefined}
             >
-              {rating === null ? (
-                <>
-                  <span aria-hidden="true">—</span>
-                  <span className="sr-only">No rated orders yet</span>
-                </>
-              ) : (
-                `${rating.toFixed(1)} / 5`
-              )}
+              {rating === null ? "No ratings yet" : `${rating.toFixed(1)} / 5`}
+              <ArrowUpRight size={15} aria-hidden="true" />
             </Link>
           </dd>
         </div>
-        <div className="ww-dashboard-metric">
-          <dt title="Offers accepted and rejected over the last 30 days">
-            <span aria-hidden="true">A30/R30</span>
-            <span className="sr-only">
-              Acceptance and rejection over 30 days
-            </span>
-          </dt>
-          <dd>
-            <span
-              className="ww-summary-pill ww-summary-decisions"
-              title={`${decisions.accepted} accepted, ${decisions.rejected} rejected in the last 30 days`}
-            >
-              <span aria-hidden="true">
-                {decisions.accepted} / {decisions.rejected}
-              </span>
-              <span className="sr-only">
-                {decisions.accepted} accepted and {decisions.rejected} rejected
-              </span>
-            </span>
-          </dd>
-        </div>
       </dl>
-      <div className="ww-dashboard-account">
-        <Link
-          to="/writers"
-          search={{ view: "profile" }}
-          className="ww-dashboard-identity"
-          title="Open your profile"
-        >
-          <div className="min-w-0">
-            <p className="truncate font-semibold">Welcome, {name}</p>
-            {writerNumber !== null && (
-              <p className="text-xs text-slate-600">
-                Writer ID {writerDisplayId(writerNumber)}
-              </p>
-            )}
-          </div>
-          <span className="ww-dashboard-avatar" aria-hidden="true">
-            {initials || "W"}
-          </span>
-        </Link>
-        <div className="ww-dashboard-signout">
-          <SignOut />
-        </div>
+      <div className="ww-account-signout">
+        <SignOut />
       </div>
-    </div>
+    </header>
   );
 }
