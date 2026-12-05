@@ -13,7 +13,7 @@ import {
   assignedWriterDeadline,
   greetWriter,
   writerFeeCents,
-  writerPromotionOptions,
+  writerTierOptions,
   writerRating30,
   writerOrderTab,
   writerTurnaroundMs,
@@ -32,18 +32,32 @@ describe("WritersWave order projection", () => {
     expect(writerFeeCents(10_003, tier)).toBe(expected);
   });
 
-  it("offers only higher levels when promoting a writer", () => {
-    expect(writerPromotionOptions("beginner")).toEqual([
+  it("allows every Support role to lower tiers and limits promotions to Staff Managers", () => {
+    expect(writerTierOptions("beginner", false)).toEqual([]);
+    expect(writerTierOptions("advanced", false)).toEqual([
+      "beginner",
+      "intermediate",
+    ]);
+    expect(writerTierOptions("expert", false)).toEqual([
+      "beginner",
+      "intermediate",
+      "advanced",
+    ]);
+    expect(writerTierOptions("beginner", true)).toEqual([
       "intermediate",
       "advanced",
       "expert",
     ]);
-    expect(writerPromotionOptions("intermediate")).toEqual([
+    expect(writerTierOptions("intermediate", true)).toEqual([
+      "beginner",
       "advanced",
       "expert",
     ]);
-    expect(writerPromotionOptions("advanced")).toEqual(["expert"]);
-    expect(writerPromotionOptions("expert")).toEqual([]);
+    expect(writerTierOptions("expert", true)).toEqual([
+      "beginner",
+      "intermediate",
+      "advanced",
+    ]);
   });
 
   it("gives the writer one fifth of the time remaining at assignment", () => {

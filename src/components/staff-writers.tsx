@@ -1,5 +1,11 @@
 import { useCallback, useState, type FormEvent } from "react";
-import { ArrowUpRight, MessageSquare, Pencil, Users } from "lucide-react";
+import {
+  ArrowUpRight,
+  MailPlus,
+  MessageSquare,
+  Pencil,
+  Users,
+} from "lucide-react";
 import { toast } from "sonner";
 import { StaffWriterVerificationDialog } from "@/components/staff-writer-verification";
 import { StaffWriterGmail } from "@/components/staff-writer-gmail";
@@ -12,6 +18,7 @@ import {
 import { StaffWriterPaymentRequests } from "@/components/staff-writer-finance";
 import { StaffWriterTickets } from "@/components/writer-support";
 import { WriterApplicationDocumentList } from "@/components/writer-application-documents";
+import { WriterTierBadge } from "@/components/writer-tier-badge";
 import { LocalTime } from "@/components/local-time";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -35,13 +42,14 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
+  changeStaffWriterTier,
   changeWriterStatus,
   editStaffWriterProfile,
   listStaffWriters,
-  promoteStaffWriter,
   retryWriterDecisionEmail,
 } from "@/lib/staff-writer-accounts.functions";
 import { getWriterAssessmentForStaff } from "@/lib/writer-assessment.functions";
+import { inviteWriter } from "@/lib/writer-invitations.functions";
 import { openStaffWriterManagerChat } from "@/lib/writer-services.functions";
 import {
   writerAssessmentLabels,
@@ -57,8 +65,8 @@ import {
 } from "@/lib/writer-decision-email";
 import {
   writerDisplayId,
-  writerPromotionOptions,
   writerTierDetails,
+  writerTierOptions,
   writerTiers,
   type WriterTier,
 } from "@/lib/writers";
@@ -126,7 +134,11 @@ export function StaffWriters({
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Writer | null>(null);
   const [editing, setEditing] = useState<Writer | null>(null);
-  const [promoting, setPromoting] = useState<Writer | null>(null);
+  const [changingLevel, setChangingLevel] = useState<Writer | null>(null);
+  const [inviting, setInviting] = useState<{
+    name: string;
+    email: string;
+  } | null>(null);
   const [archive, setArchive] = useState<Writer | null>(null);
   const [tab, setTab] = useState("activity");
   const [managerThreadId, setManagerThreadId] = useState<string>();
@@ -343,6 +355,12 @@ export function StaffWriters({
                 canManageStaff={canManageStaff}
                 onConnect={refresh}
               />
+              <Button
+                type="button"
+                onClick={() => setInviting({ name: "", email: "" })}
+              >
+                <MailPlus aria-hidden="true" /> Invite writer
+              </Button>
             </div>
           </div>
           {error && (
@@ -365,7 +383,7 @@ export function StaffWriters({
                   <TableRow>
                     <TableHead className="pl-4">Writer</TableHead>
                     <TableHead>Account status</TableHead>
-                    <TableHead>Assessment</TableHead>
+                    <TableHead>Application</TableHead>
                     <TableHead>Decision email</TableHead>
                     <TableHead>Action</TableHead>
                   </TableRow>
@@ -432,10 +450,12 @@ export function StaffWriters({
                                 ? "Verification required"
                                 : writer.status}
                           </Badge>
-                          <p className="mt-1 text-xs font-medium">
-                            {writerTierDetails[writer.tier].label} ·{" "}
-                            {writerTierDetails[writer.tier].sharePercent}%
-                          </p>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            <WriterTierBadge tier={writer.tier} />
+                            <span className="text-xs text-muted-foreground">
+                              {writerTierDetails[writer.tier].sharePercent}%
+                            </span>
+                          </div>
                           {writer.status === "restricted" &&
                             writer.verificationStatus === "submitted" && (
                               <p className="mt-1 text-xs text-emerald-800">
@@ -453,10 +473,17 @@ export function StaffWriters({
                           {writer.status === "pending"
                             ? writer.verified
                               ? writerAssessmentLabels[writer.assessment]
-                              : "Awaiting email confirmation"
+                              : writer.invited
+                                ? "Awaiting invitation acceptance"
+                                : "Awaiting email confirmation"
                             : writer.submitted
                               ? "Completed"
                               : "—"}
+                          {writer.invited && (
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              Staff invitation
+                            </p>
+                          )}
                         </TableCell>
                         <TableCell>
                           <DecisionEmailStatus email={writer.decisionEmail} />
@@ -472,19 +499,34 @@ export function StaffWriters({
                             >
                               <Pencil aria-hidden="true" /> Edit profile
                             </Button>
-                            {canManageStaff &&
-                              writerPromotionOptions(writer.tier).length >
-                                0 && (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={busy}
-                                  onClick={() => setPromoting(writer)}
-                                >
-                                  Promote writer
-                                </Button>
-                              )}
+                            {writerTierOptions(writer.tier, canManageStaff)
+                              .length > 0 && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={busy}
+                                onClick={() => setChangingLevel(writer)}
+                              >
+                                {canManageStaff ? "Change level" : "Downgrade"}
+                              </Button>
+                            )}
+                            {writer.invited && !writer.verified && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={busy}
+                                onClick={() =>
+                                  setInviting({
+                                    name: writer.name,
+                                    email: writer.email,
+                                  })
+                                }
+                              >
+                                Resend invitation
+                              </Button>
+                            )}
                             {writer.status === "active" && (
                               <Button
                                 type="button"
@@ -643,12 +685,23 @@ export function StaffWriters({
           }}
         />
       )}
-      {canManageStaff && promoting && (
-        <WriterPromotionDialog
-          writer={promoting}
-          onClose={() => setPromoting(null)}
+      {changingLevel && (
+        <WriterLevelDialog
+          writer={changingLevel}
+          canManageStaff={canManageStaff}
+          onClose={() => setChangingLevel(null)}
           onSaved={() => {
-            setPromoting(null);
+            setChangingLevel(null);
+            refresh();
+          }}
+        />
+      )}
+      {inviting && (
+        <WriterInviteDialog
+          recipient={inviting}
+          onClose={() => setInviting(null)}
+          onSent={() => {
+            setInviting(null);
             refresh();
           }}
         />
@@ -837,34 +890,46 @@ function ApplicationReview({
       )}
       {!data && !error && (
         <p role="status" className="text-sm text-muted-foreground">
-          Loading the assessment…
+          Loading the application…
         </p>
       )}
       {data && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 p-3 text-sm">
-            <div className="flex items-center gap-2">
-              <span className="font-semibold">
-                Quiz {data.score}/{writerQuizLength}
-              </span>
-              <Badge variant="secondary">
-                {(data.score ?? 0) >= writerQuizPassScore
-                  ? "Passed"
-                  : "Below the pass mark"}
-              </Badge>
-            </div>
+            {data.invited ? (
+              <Badge variant="secondary">Staff invitation</Badge>
+            ) : (
+              <div className="flex items-center gap-2">
+                <span className="font-semibold">
+                  Quiz {data.score}/{writerQuizLength}
+                </span>
+                <Badge variant="secondary">
+                  {(data.score ?? 0) >= writerQuizPassScore
+                    ? "Passed"
+                    : "Below the pass mark"}
+                </Badge>
+              </div>
+            )}
             <LocalTime at={data.submittedAt} />
           </div>
-          <section className="space-y-2">
-            <h3 className="font-sans text-sm font-semibold">Essay prompt</h3>
-            <p className="text-sm text-muted-foreground">{data.prompt}</p>
-          </section>
-          <section className="space-y-2">
-            <h3 className="font-sans text-sm font-semibold">Writer’s essay</h3>
-            <p className="wrap-anywhere whitespace-pre-wrap rounded-lg border bg-card p-4 text-sm leading-6">
-              {data.essay}
-            </p>
-          </section>
+          {!data.invited && (
+            <>
+              <section className="space-y-2">
+                <h3 className="font-sans text-sm font-semibold">
+                  Essay prompt
+                </h3>
+                <p className="text-sm text-muted-foreground">{data.prompt}</p>
+              </section>
+              <section className="space-y-2">
+                <h3 className="font-sans text-sm font-semibold">
+                  Writer’s essay
+                </h3>
+                <p className="wrap-anywhere whitespace-pre-wrap rounded-lg border bg-card p-4 text-sm leading-6">
+                  {data.essay}
+                </p>
+              </section>
+            </>
+          )}
           <section className="space-y-2">
             <h3 className="font-sans text-sm font-semibold">
               Application documents
@@ -928,18 +993,21 @@ function ApplicationReview({
   );
 }
 
-function WriterPromotionDialog({
+function WriterLevelDialog({
   writer,
+  canManageStaff,
   onClose,
   onSaved,
 }: {
   writer: Writer;
+  canManageStaff: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const [tier, setTier] = useState<WriterTier | "">("");
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState("");
+  const options = writerTierOptions(writer.tier, canManageStaff);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -947,18 +1015,18 @@ function WriterPromotionDialog({
     setSaving(true);
     setProblem("");
     try {
-      const result = await promoteStaffWriter({
+      const result = await changeStaffWriterTier({
         data: { writerId: writer.id, currentTier: writer.tier, tier },
       });
       toast.success(
-        `${writer.name} promoted to ${writerTierDetails[result.tier].label}.`,
+        `${writer.name} is now at ${writerTierDetails[result.tier].label} level.`,
       );
       onSaved();
     } catch (failure) {
       setProblem(
         failure instanceof Error
           ? failure.message
-          : "Couldn’t promote this writer.",
+          : "Couldn’t change this writer’s level.",
       );
     } finally {
       setSaving(false);
@@ -974,7 +1042,11 @@ function WriterPromotionDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Promote {writer.name}</DialogTitle>
+          <DialogTitle>
+            {canManageStaff
+              ? `Change level for ${writer.name}`
+              : `Downgrade ${writer.name}`}
+          </DialogTitle>
           <DialogDescription>
             Current level {writerTierDetails[writer.tier].label} (
             {writerTierDetails[writer.tier].sharePercent}%). The new rate
@@ -993,8 +1065,8 @@ function WriterPromotionDialog({
               disabled={saving}
               required
             >
-              <option value="">Choose a higher level</option>
-              {writerPromotionOptions(writer.tier).map((option) => (
+              <option value="">Choose a level</option>
+              {options.map((option) => (
                 <option key={option} value={option}>
                   {writerTierDetails[option].label} ·{" "}
                   {writerTierDetails[option].sharePercent}%
@@ -1017,7 +1089,114 @@ function WriterPromotionDialog({
               Cancel
             </Button>
             <Button type="submit" disabled={saving || !tier}>
-              {saving ? "Promoting…" : "Promote writer"}
+              {saving ? "Saving…" : "Save level"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function WriterInviteDialog({
+  recipient,
+  onClose,
+  onSent,
+}: {
+  recipient: { name: string; email: string };
+  onClose: () => void;
+  onSent: () => void;
+}) {
+  const [sending, setSending] = useState(false);
+  const [problem, setProblem] = useState("");
+  const resend = Boolean(recipient.email);
+
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (sending) return;
+    const fields = new FormData(event.currentTarget);
+    const email = String(fields.get("email")).trim();
+    setSending(true);
+    setProblem("");
+    try {
+      await inviteWriter({
+        data: { name: String(fields.get("name")).trim(), email },
+      });
+      toast.success(`WritersWave invitation queued for ${email}.`);
+      onSent();
+    } catch (error) {
+      setProblem(
+        error instanceof Error
+          ? error.message
+          : "Couldn’t send the invitation.",
+      );
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !sending) onClose();
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            {resend ? "Resend writer invitation" : "Invite a writer"}
+          </DialogTitle>
+          <DialogDescription>
+            WritersWave emails a secure link to set a password and go straight
+            to document verification. The Editorial Team reviews the documents
+            before activating the account.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={send} className="space-y-4">
+          <label className="grid gap-1.5 text-sm font-semibold">
+            Full name
+            <Input
+              name="name"
+              autoComplete="off"
+              defaultValue={recipient.name}
+              maxLength={100}
+              readOnly={resend}
+              required
+            />
+          </label>
+          <label className="grid gap-1.5 text-sm font-semibold">
+            Email address
+            <Input
+              name="email"
+              type="email"
+              autoComplete="off"
+              defaultValue={recipient.email}
+              maxLength={254}
+              readOnly={resend}
+              required
+            />
+          </label>
+          {problem && (
+            <p role="alert" className="text-sm text-destructive">
+              {problem}
+            </p>
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={sending}
+              onClick={onClose}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={sending}>
+              {sending
+                ? "Queuing…"
+                : resend
+                  ? "Resend invitation"
+                  : "Send invitation"}
             </Button>
           </DialogFooter>
         </form>

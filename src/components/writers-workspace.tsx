@@ -394,11 +394,6 @@ export function WritersWorkspace({
                 onApplied={() => {
                   refresh();
                   toast.success("Application sent.");
-                  void navigate({
-                    to: "/writers",
-                    search: { view: "available" },
-                    replace: true,
-                  });
                 }}
                 onDecline={() =>
                   void navigate({

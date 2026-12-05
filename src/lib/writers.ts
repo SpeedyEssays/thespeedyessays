@@ -28,8 +28,12 @@ export const writerTierDetails = {
   { label: string; sharePercent: number }
 >;
 
-export function writerPromotionOptions(tier: WriterTier) {
-  return writerTiers.slice(writerTiers.indexOf(tier) + 1);
+export function writerTierOptions(tier: WriterTier, canManageStaff: boolean) {
+  const currentLevel = writerTiers.indexOf(tier);
+  return writerTiers.filter(
+    (_, level) =>
+      level < currentLevel || (canManageStaff && level > currentLevel),
+  );
 }
 
 export const writerRejectionReasons = [

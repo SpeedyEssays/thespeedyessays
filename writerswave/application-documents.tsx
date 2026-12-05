@@ -38,9 +38,11 @@ const documentGuidance: Record<WriterApplicationKind, string> = {
 
 export function WriterApplicationDocumentsStep({
   applicantId,
+  invited,
   submit,
 }: {
   applicantId: string;
+  invited: boolean;
   submit: (action: Action) => Promise<boolean>;
 }) {
   const [selected, setSelected] = useState<
@@ -155,7 +157,7 @@ export function WriterApplicationDocumentsStep({
     >
       <div>
         <Badge className="bg-emerald-100 text-emerald-950">
-          Essay submitted
+          {invited ? "Invitation accepted" : "Essay submitted"}
         </Badge>
         <h1 className="mt-3 font-sans text-3xl font-bold tracking-tight">
           Complete your application

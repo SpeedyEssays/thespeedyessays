@@ -50,7 +50,7 @@ function assessmentView(applicant: Applicant, assessment: Assessment | null) {
       ? ("approved" as const)
       : writerAssessmentStage(assessment, now);
   const deadline =
-    stage === "quiz" && assessment
+    stage === "quiz" && assessment?.quizStartedAt
       ? writerAssessmentDeadline(assessment.quizStartedAt, writerQuizMinutes)
       : stage === "essay" && assessment?.essayStartedAt
         ? writerAssessmentDeadline(
@@ -62,6 +62,7 @@ function assessmentView(applicant: Applicant, assessment: Assessment | null) {
     applicantId: applicant.userId,
     name: applicant.name,
     stage,
+    invited: Boolean(assessment?.invitedAt),
     score: assessment?.score ?? null,
     serverNow: now.toISOString(),
     deadline: deadline?.toISOString() ?? null,
@@ -218,13 +219,16 @@ export const getWriterAssessmentForStaff = createServerFn({ method: "GET" })
       .select()
       .from(writerAssessments)
       .where(eq(writerAssessments.writerId, data.writerId));
-    if (!assessment?.essaySubmittedAt)
-      throw new Error("This writer hasn’t submitted an essay yet.");
+    const submittedAt =
+      assessment?.essaySubmittedAt ?? assessment?.documentsSubmittedAt;
+    if (!assessment || !submittedAt)
+      throw new Error("This writer’s application is still in progress.");
     return {
+      invited: assessment.invitedAt !== null,
       score: assessment.score,
       prompt: assessment.essayPrompt,
       essay: assessment.essay,
-      submittedAt: assessment.essaySubmittedAt.toISOString(),
+      submittedAt: submittedAt.toISOString(),
       documents: assessment.documentsSubmittedAt
         ? await applicationDocuments(data.writerId)
         : [],

@@ -10,7 +10,11 @@ import {
 } from "@tanstack/react-router";
 import { expect, it, vi } from "vitest";
 import { WritersWorkspace, writerWorkspaceSearch } from "./writers-workspace";
-import type { getWriterWorkspace } from "@/lib/writers.functions";
+import {
+  applyForWriterOrder,
+  getWriterWorkOrder,
+  getWriterWorkspace,
+} from "@/lib/writers.functions";
 
 vi.mock("@/lib/use-writer-finance-updates", () => ({
   useWriterFinanceUpdates: vi.fn(),
@@ -20,6 +24,8 @@ vi.mock("@/lib/writer-presence.functions", () => ({
 }));
 vi.mock("@/lib/writers.functions", () => ({
   getWriterWorkspace: vi.fn().mockResolvedValue(null),
+  getWriterWorkOrder: vi.fn(),
+  applyForWriterOrder: vi.fn(),
   markWriterThreadRead: vi.fn(),
 }));
 vi.mock("@/components/writer-support", () => ({
@@ -88,6 +94,7 @@ it("shows Rating 30 in the header and navigates the Writing Guide above Legal", 
   expect(within(header).getByText("Welcome, Taylor Reed")).toBeInTheDocument();
   expect(within(header).getByText("Writer ID WW-40021")).toBeInTheDocument();
   expect(within(header).getByText("Active")).toBeInTheDocument();
+  expect(within(header).getByText("Status")).toBeInTheDocument();
   expect(within(header).getByText("Advanced")).toBeInTheDocument();
   expect(
     within(header).getByRole("link", { name: /USD\s83\.00/ }),
@@ -163,4 +170,73 @@ it("shows Rating 30 in the header and navigates the Writing Guide above Legal", 
   expect(
     screen.queryByRole("dialog", { name: "Writer workspace" }),
   ).not.toBeInTheDocument();
+});
+
+it("confirms an order application and stays on the open order in Available orders", async () => {
+  const user = userEvent.setup();
+  const order = initial.work.market[0];
+  const detail = {
+    ...order,
+    submitted: false,
+    applied: false,
+    brief: {
+      level: "Undergraduate",
+      style: "APA",
+      sources: 5,
+      service: "writing",
+      language: null,
+      software: null,
+      softwareDetails: null,
+      instructions: "Review urban planning case studies.",
+      speakerNotes: false,
+      abstractPage: false,
+      draftPreview: false,
+    },
+    extensions: [],
+    documents: [],
+    materials: [],
+  } as Awaited<ReturnType<typeof getWriterWorkOrder>>;
+  vi.mocked(getWriterWorkOrder).mockResolvedValue(detail);
+  vi.mocked(applyForWriterOrder).mockImplementation(async () => {
+    vi.mocked(getWriterWorkOrder).mockResolvedValue({
+      ...detail,
+      applied: true,
+    });
+    vi.mocked(getWriterWorkspace).mockResolvedValue({
+      ...initial,
+      work: { ...initial.work, market: [], applied: [order] },
+    });
+    return { applied: true };
+  });
+  const root = createRootRoute({ component: Outlet });
+  const route = createRoute({
+    getParentRoute: () => root,
+    path: "/writers",
+    validateSearch: (search) => writerWorkspaceSearch.parse(search),
+    component: () => (
+      <WritersWorkspace signedIn initial={initial} search={route.useSearch()} />
+    ),
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([route]),
+    history: createMemoryHistory({
+      initialEntries: ["/writers?view=available"],
+    }),
+  });
+  render(<RouterProvider router={router} />);
+  await user.click(
+    await screen.findByRole("link", { name: /SE-48023.*Urban transport/ }),
+  );
+  await user.click(await screen.findByRole("button", { name: "Apply" }));
+  expect(
+    await screen.findByRole("button", { name: "Applied!" }),
+  ).toBeDisabled();
+  expect(router.state.location.search).toMatchObject({
+    view: "available",
+    order: "SE-48023",
+  });
+  expect(applyForWriterOrder).toHaveBeenCalledWith({
+    data: { code: "SE-48023" },
+  });
+  vi.mocked(getWriterWorkspace).mockResolvedValue(null as never);
 });

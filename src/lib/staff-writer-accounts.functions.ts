@@ -28,8 +28,8 @@ import {
 import type { WriterVerificationStatus } from "./writer-verification";
 import { normalizeWriterPhone } from "./writer-phone";
 import {
-  writerPromotionOptions,
   writerStatuses,
+  writerTierOptions,
   writerTiers,
   type WriterStatus,
   type WriterTier,
@@ -55,6 +55,7 @@ export const listStaffWriters = createServerFn({ method: "GET" })
       verified: boolean;
       online: boolean;
       verificationStatus: WriterVerificationStatus | null;
+      invitedAt: Date | null;
       quizStartedAt: Date | null;
       quizSubmittedAt: Date | null;
       essayStartedAt: Date | null;
@@ -72,7 +73,7 @@ export const listStaffWriters = createServerFn({ method: "GET" })
         coalesce(p.last_seen_at >= now() - interval '90 seconds', false)
           and w.status <> 'blocked' and a.email_confirmed_at is not null
           and (a.banned_until is null or a.banned_until <= now()) as online,
-        s.quiz_started_at as "quizStartedAt",
+        s.invited_at as "invitedAt", s.quiz_started_at as "quizStartedAt",
         s.quiz_submitted_at as "quizSubmittedAt", s.essay_started_at as "essayStartedAt",
         s.essay_submitted_at as "essaySubmittedAt", s.documents_submitted_at as "documentsSubmittedAt", s.declined_at as "declinedAt",
         b.id is not null as "blockRecorded",
@@ -95,11 +96,12 @@ export const listStaffWriters = createServerFn({ method: "GET" })
         when w.status = 'pending' and s.documents_submitted_at is not null and s.declined_at is null then 0
         when w.status = 'pending' and s.declined_at is null then 1
         else 2
-      end, coalesce(s.essay_submitted_at, w.created_at) desc, w.user_id
+      end, coalesce(s.essay_submitted_at, s.invited_at, w.created_at) desc, w.user_id
     `);
     const now = new Date();
     return rows.map(
       ({
+        invitedAt,
         quizStartedAt,
         quizSubmittedAt,
         essayStartedAt,
@@ -113,7 +115,8 @@ export const listStaffWriters = createServerFn({ method: "GET" })
         decisionEmailFailure,
         ...profile
       }) => {
-        const submitted = essaySubmittedAt !== null;
+        const submitted =
+          essaySubmittedAt !== null || documentsSubmittedAt !== null;
         let decisionEmail: DecisionEmail | null = null;
         if (
           blockRecorded ||
@@ -145,10 +148,12 @@ export const listStaffWriters = createServerFn({ method: "GET" })
         }
         return {
           ...profile,
+          invited: invitedAt !== null,
           assessment: writerAssessmentStage(
-            quizStartedAt
+            quizStartedAt || invitedAt
               ? {
-                  quizStartedAt: new Date(quizStartedAt),
+                  invitedAt,
+                  quizStartedAt: quizStartedAt && new Date(quizStartedAt),
                   quizSubmittedAt,
                   essayStartedAt: essayStartedAt && new Date(essayStartedAt),
                   essaySubmittedAt,
@@ -195,8 +200,8 @@ export const editStaffWriterProfile = createServerFn({ method: "POST" })
     if (!writer) throw new Error("This writer account is unavailable.");
   });
 
-export const promoteStaffWriter = createServerFn({ method: "POST" })
-  .middleware([requireStaffManager])
+export const changeStaffWriterTier = createServerFn({ method: "POST" })
+  .middleware([requireAdmin])
   .validator(
     z
       .object({
@@ -204,13 +209,20 @@ export const promoteStaffWriter = createServerFn({ method: "POST" })
         currentTier: z.enum(writerTiers),
         tier: z.enum(writerTiers),
       })
-      .refine(
-        ({ currentTier, tier }) =>
-          writerPromotionOptions(currentTier).includes(tier),
-        { message: "Choose a higher writer level.", path: ["tier"] },
-      ),
+      .refine(({ currentTier, tier }) => currentTier !== tier, {
+        message: "Choose a different writer level.",
+        path: ["tier"],
+      }),
   )
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
+    if (
+      !writerTierOptions(
+        data.currentTier,
+        context.user.canManageStaff,
+      ).includes(data.tier)
+    )
+      throw new Error("Only Staff Managers can promote writers.");
+
     const [writer] = await getDb()
       .update(writerProfiles)
       .set({ tier: data.tier })
@@ -304,7 +316,7 @@ export const changeWriterStatus = createServerFn({ method: "POST" })
       if (status === "declined") {
         if (
           writer.status !== "pending" ||
-          !assessment?.essaySubmittedAt ||
+          !assessment ||
           (!assessment.documentsSubmittedAt && !assessment.declinedAt)
         )
           throw new Error("This application is no longer awaiting a decision.");
@@ -321,7 +333,7 @@ export const changeWriterStatus = createServerFn({ method: "POST" })
         (!assessment?.documentsSubmittedAt || assessment.declinedAt)
       )
         throw new Error(
-          "Review the submitted essay and documents before approving this writer.",
+          "Review the submitted application before approving this writer.",
         );
       if (writer.status !== "active")
         await tx
@@ -329,7 +341,7 @@ export const changeWriterStatus = createServerFn({ method: "POST" })
           .set({ status })
           .where(eq(writerProfiles.userId, writerId));
       return Boolean(
-        assessment?.essaySubmittedAt &&
+        (assessment?.essaySubmittedAt || assessment?.documentsSubmittedAt) &&
         !assessment.approvalEmailQueuedAt &&
         !assessment.decisionEmailSentAt &&
         !assessment.declinedAt,

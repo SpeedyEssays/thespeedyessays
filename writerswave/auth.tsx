@@ -27,7 +27,8 @@ import {
 } from "./session-notice";
 
 type Mode = "login" | "signup" | "forgot" | "resend";
-type Verification = { type: AccountEmailLinkType } | { userId: string };
+type PasswordSetup = { userId: string; invited?: boolean };
+type Verification = { type: AccountEmailLinkType } | PasswordSetup;
 type Access = Awaited<ReturnType<typeof getWriterAccess>>;
 
 const screen = {
@@ -204,15 +205,48 @@ export function WriterAuth({
     const email = String(data.get("email") ?? "").trim();
     const password = String(data.get("password") ?? "");
     try {
-      if (verification && "userId" in verification) {
+      if (
+        verification &&
+        ("userId" in verification || verification.type === "invite")
+      ) {
+        let setup: PasswordSetup;
+        if ("userId" in verification) {
+          setup = verification;
+        } else {
+          try {
+            const link = await readSupabaseAccountLink({
+              confirmEmailLink: true,
+            });
+            if (link?.mode !== "reset") throw new Error("Invalid invitation");
+            setup = { userId: link.userId, invited: true };
+            setVerification(setup);
+          } catch (error) {
+            setVerification(null);
+            if (isBanned(error)) showWriterSignInNotice("blocked");
+            else
+              setProblem(
+                "This invitation link is invalid or has expired. Request a new confirmation email below.",
+              );
+            return;
+          }
+        }
         const access = await getWriterAccess();
         if (access.status === "blocked") {
           setVerification(null);
           showWriterSignInNotice("blocked");
           return;
         }
-        if (!access.signedIn) throw new Error("Invalid session");
-        await recoverPassword(password, verification.userId);
+        if (!access.signedIn) {
+          await logout().catch(() => {});
+          setVerification(null);
+          setProblem("A WritersWave account is required.");
+          return;
+        }
+        await recoverPassword(password, setup.userId);
+        if (setup.invited) {
+          window.location.replace("/assessment");
+          return;
+        }
         await logout();
         setVerification(null);
         setMessage(
@@ -269,24 +303,36 @@ export function WriterAuth({
     }
   }
 
-  const reset = verification && "userId" in verification;
-  const verify = verification && "type" in verification;
+  const invited =
+    verification &&
+    ("type" in verification
+      ? verification.type === "invite"
+      : verification.invited);
+  const reset = invited || (verification && "userId" in verification);
+  const verify =
+    verification && "type" in verification && verification.type !== "invite";
   const recovery = verify && verification.type === "recovery";
-  const [title, description, action] = reset
+  const [title, description, action] = invited
     ? [
-        "Choose a new password",
-        "Use eight or more characters for your new password.",
-        "Save password",
+        "Accept your WritersWave invitation",
+        "Set a password to continue to document verification.",
+        "Set password and continue",
       ]
-    : verify
+    : reset
       ? [
-          recovery ? "Reset your password" : "Confirm your email",
-          recovery
-            ? "Continue to choose a new password."
-            : "Verify your email to finish setting up your writer account.",
-          recovery ? "Continue" : "Confirm email address",
+          "Choose a new password",
+          "Use eight or more characters for your new password.",
+          "Save password",
         ]
-      : screen[mode];
+      : verify
+        ? [
+            recovery ? "Reset your password" : "Confirm your email",
+            recovery
+              ? "Continue to choose a new password."
+              : "Verify your email to finish setting up your writer account.",
+            recovery ? "Continue" : "Confirm email address",
+          ]
+        : screen[mode];
   const hasPassword = reset || mode === "login" || mode === "signup";
 
   return (

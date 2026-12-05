@@ -64,6 +64,7 @@ const eventSchema = z.object({
   user: z.object({
     id: z.uuid().optional(),
     email: address,
+    invited_at: z.string().nullable().optional().catch(undefined),
     new_email: z.string().optional(),
     app_metadata: z
       .object({
@@ -162,10 +163,6 @@ async function emailAudience(
 
   const writerRegistration =
     user.user_metadata?.registration_portal === writerRegistrationPortal;
-  const writerSignup =
-    data.email_action_type === "signup" &&
-    writerRegistration &&
-    (user.app_metadata?.provider ?? "email") === "email";
   const redirect =
     data.redirect_to && URL.canParse(data.redirect_to)
       ? new URL(data.redirect_to)
@@ -174,6 +171,10 @@ async function emailAudience(
     redirect?.pathname === "/account" &&
     (redirect.origin === writerOrigin ||
       redirect.origin === defaultWriterOrigin);
+  const writerSignup =
+    writerRegistration &&
+    (user.app_metadata?.provider ?? "email") === "email" &&
+    (data.email_action_type === "signup" || data.email_action_type === "invite");
 
   let audience: EmailAudience | null | undefined = roles.length
     ? "speedyessays"
@@ -198,7 +199,7 @@ async function emailAudience(
     return null;
   if (audience !== undefined) return audience;
 
-  // A signup hook can run before the registration transaction commits. Use the
+  // The email hook can run before the registration transaction commits. Use the
   // same request marker as the writer registration trigger for that new account.
   if (writerSignup) return "writerswave";
   return writerRegistration || onWriterPortal ? null : "speedyessays";
@@ -209,7 +210,10 @@ function createWriterMessages(
   id: string,
   origin: string,
 ) {
-  const type = data.email_action_type;
+  const type =
+    data.email_action_type === "signup" && user.invited_at
+      ? "invite"
+      : data.email_action_type;
   const create = (
     subject: string,
     description: string,
@@ -280,8 +284,9 @@ function createWriterMessages(
     return [
       create(
         "Your WritersWave invitation",
-        "Accept your invitation and set your password.",
-        { label: "Accept invitation", hash },
+        "You’re invited to create your WritersWave writer account. Set your password to get started.",
+        { label: "Set your password", hash },
+        "Upload a valid ID, your degree or diploma, and three writing samples. Our Editorial Team will review the documents and email you with a decision.",
       ),
     ];
   if (type === "magiclink" || type === "email")

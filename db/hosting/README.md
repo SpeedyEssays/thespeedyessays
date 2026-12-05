@@ -5,6 +5,8 @@ This deployment uses the same SpeedyEssays application as the Netlify preview. T
 ## Configure a new destination
 
 1. Create a Supabase project. Apply the `netlify/database/migrations` SQL files in timestamp order on an empty database, then apply [supabase-access.sql](./supabase-access.sql). The last step prevents anonymous and signed-in Supabase API users from querying application tables. Keep the database connection and maintenance credentials private.
+
+Deploy the `writer-invitation` Supabase Edge Function after applying its migration. Run `supabase functions deploy writer-invitation --project-ref <project-ref>` from the repository root. For a custom writer domain, set `WRITERSWAVE_ORIGIN` on the Edge Function to the same origin the Cloudflare Worker uses. Invitation mail goes through the existing Supabase Send Email Hook and WritersWave Gmail sender.
 2. Create a private bucket named `order-files` with a 4 MB limit for staff files and chat attachments. Customer order uploads use a separate private bucket named `customer-order-files` with the project's storage limit. The Cloudflare app creates it on the first upload. Keep the storage secret on the application server.
 3. In Supabase Auth, set the Site URL to the actual website origin and allow `/account` and `/account?recovery=true` as redirect URLs. Enable email confirmation and configure a custom SMTP sender for public registration. With the default templates, the customer needs to open the confirmation or recovery link in the browser that started the flow.
 

@@ -21,7 +21,8 @@ export const writerAssessmentLabels = {
 export type WriterAssessmentStage = keyof typeof writerAssessmentLabels;
 
 type AssessmentDates = {
-  quizStartedAt: Date;
+  invitedAt: Date | null;
+  quizStartedAt: Date | null;
   quizSubmittedAt: Date | null;
   essayStartedAt: Date | null;
   essaySubmittedAt: Date | null;
@@ -39,7 +40,7 @@ export function writerAssessmentStage(
 ): Exclude<WriterAssessmentStage, "approved"> {
   if (!assessment) return "intro";
   if (assessment.declinedAt) return "declined";
-  if (assessment.essaySubmittedAt)
+  if (assessment.invitedAt || assessment.essaySubmittedAt)
     return assessment.documentsSubmittedAt ? "review" : "documents";
   if (assessment.essayStartedAt) {
     return now >=
@@ -48,6 +49,7 @@ export function writerAssessmentStage(
       : "essay";
   }
   if (assessment.quizSubmittedAt) return "essay-ready";
+  if (!assessment.quizStartedAt) return "intro";
   return now >=
     writerAssessmentDeadline(assessment.quizStartedAt, writerQuizMinutes)
     ? "quiz-closed"

@@ -646,12 +646,14 @@
   color: #a1243c;
 }
 
-.ww-account-tier {
-  padding-inline: 0.35rem;
-  border-radius: 0.3rem;
-  background: #f0eaf8;
-  color: #544078;
-  font-weight: 700;
+.ww-account-level {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.45rem;
+  color: #556179;
+  font-size: 0.8125rem;
+  font-weight: 600;
 }
 
 .ww-account-metrics {

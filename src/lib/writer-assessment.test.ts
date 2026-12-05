@@ -12,6 +12,7 @@ import {
 
 const started = new Date("2026-12-03T10:00:00Z");
 const assessment = {
+  invitedAt: null,
   quizStartedAt: started,
   quizSubmittedAt: null,
   essayStartedAt: null,
@@ -84,4 +85,15 @@ it("counts contractions and hyphenated words consistently in the essay", () => {
       "Well-written work doesn’t need filler.\n\nThat’s six words.",
     ),
   ).toBe(8);
+});
+
+it("takes invited writers directly to documents and keeps them under review after submission", () => {
+  const invited = { ...assessment, invitedAt: started, quizStartedAt: null };
+  const now = new Date("2026-12-03T11:00:00Z");
+  expect(writerAssessmentStage(invited, now)).toBe("documents");
+  const submitted = { ...invited, documentsSubmittedAt: now };
+  expect(writerAssessmentStage(submitted, now)).toBe("review");
+  expect(writerAssessmentStage({ ...submitted, declinedAt: now }, now)).toBe(
+    "declined",
+  );
 });

@@ -1,5 +1,15 @@
 import { createServerFn } from "@tanstack/react-start";
-import { and, desc, eq, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../../db";
 import {
@@ -348,14 +358,17 @@ async function writerTicketScope(db: WriterDb, writerId: string, lock = false) {
       .where(
         and(
           eq(writerAssessments.writerId, writerId),
-          isNotNull(writerAssessments.essaySubmittedAt),
+          or(
+            isNotNull(writerAssessments.essaySubmittedAt),
+            isNotNull(writerAssessments.documentsSubmittedAt),
+          ),
           isNull(writerAssessments.declinedAt),
         ),
       );
     if (review) return "application-review";
   }
   throw new Error(
-    "You can open an application review ticket after submitting your essay.",
+    "You can open an application review ticket once your application is ready for review.",
   );
 }
 

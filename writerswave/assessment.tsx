@@ -201,6 +201,7 @@ export function WriterAssessment({ initial }: { initial: Assessment }) {
       content = (
         <WriterApplicationDocumentsStep
           applicantId={screen.applicantId}
+          invited={screen.invited}
           submit={advance}
         />
       );
@@ -226,9 +227,9 @@ export function WriterAssessment({ initial }: { initial: Assessment }) {
               Your application is under review
             </h1>
             <p className="mt-3 leading-7 text-slate-700">
-              Your application is complete. Support will check your ID and
-              qualification, read your writing samples and essay, and review
-              your quiz score.
+              {screen.invited
+                ? "The Editorial Team will check your ID and qualification and review your writing samples."
+                : "Your application is complete. Support will check your ID and qualification, read your writing samples and essay, and review your quiz score."}
             </p>
             <p className="mt-3 leading-7 text-slate-700">
               If we approve your account, we’ll email your sign-in link. Check

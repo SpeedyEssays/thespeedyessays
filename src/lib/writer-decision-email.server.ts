@@ -47,7 +47,7 @@ async function sendDecisionBatch(
       blocked
         ? sql`w.status = 'blocked'`
         : sql`
-      s.essay_submitted_at is not null
+      coalesce(s.essay_submitted_at, s.documents_submitted_at) is not null
       and s.approval_email_queued_at is null
       and ((w.status = 'active' and s.declined_at is null)
         or (w.status = 'pending' and s.declined_at is not null))

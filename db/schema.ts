@@ -475,7 +475,8 @@ export const writerVerificationEvidence = pgTable.withRLS('writer_verification_e
 
 export const writerAssessments = pgTable.withRLS('writer_assessments', {
   writerId: text('writer_id').primaryKey().references(() => writerProfiles.userId, { onDelete: 'cascade' }),
-  quizStartedAt: timestamp('quiz_started_at', { withTimezone: true }).notNull(),
+  invitedAt: timestamp('invited_at', { withTimezone: true }),
+  quizStartedAt: timestamp('quiz_started_at', { withTimezone: true }),
   quizSubmittedAt: timestamp('quiz_submitted_at', { withTimezone: true }),
   score: integer(),
   essayPrompt: text('essay_prompt'),
@@ -492,7 +493,13 @@ export const writerAssessments = pgTable.withRLS('writer_assessments', {
   decisionEmailFailure: text('decision_email_failure'),
 }, (t) => [
   index('writer_assessments_pending_decision_email_idx').on(t.decisionEmailNextAttemptAt, t.writerId).where(sql`
-    ${t.essaySubmittedAt} is not null and ${t.approvalEmailQueuedAt} is null and ${t.decisionEmailSentAt} is null
+    coalesce(${t.essaySubmittedAt}, ${t.documentsSubmittedAt}) is not null
+    and ${t.approvalEmailQueuedAt} is null and ${t.decisionEmailSentAt} is null
+  `),
+  check('writer_assessments_admission_path', sql`
+    (${t.invitedAt} is null and ${t.quizStartedAt} is not null)
+    or (${t.invitedAt} is not null and ${t.quizStartedAt} is null
+      and ${t.quizSubmittedAt} is null and ${t.essayStartedAt} is null)
   `),
   check('writer_assessments_quiz_valid', sql`
     (${t.quizSubmittedAt} is null and ${t.score} is null)
@@ -512,8 +519,14 @@ export const writerAssessments = pgTable.withRLS('writer_assessments', {
       and ${t.essaySubmittedAt} < ${t.essayStartedAt} + interval '30 minutes')
   `),
   check('writer_assessments_review_valid', sql`
-    (${t.declinedAt} is null or ${t.essaySubmittedAt} is not null)
-    and (${t.approvalEmailQueuedAt} is null or (${t.essaySubmittedAt} is not null and ${t.declinedAt} is null))
+    (${t.declinedAt} is null or coalesce(${t.essaySubmittedAt}, ${t.documentsSubmittedAt}) is not null)
+    and (${t.approvalEmailQueuedAt} is null or
+      (coalesce(${t.essaySubmittedAt}, ${t.documentsSubmittedAt}) is not null and ${t.declinedAt} is null))
+  `),
+  check('writer_assessment_documents_ready', sql`
+    ${t.documentsSubmittedAt} is null or
+      (coalesce(${t.essaySubmittedAt}, ${t.invitedAt}) is not null
+        and ${t.documentsSubmittedAt} >= coalesce(${t.essaySubmittedAt}, ${t.invitedAt}))
   `),
 ])
 

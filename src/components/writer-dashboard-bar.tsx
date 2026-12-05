@@ -1,9 +1,9 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, Star, Wallet } from "lucide-react";
 import { SignOut } from "@/components/sign-out";
+import { WriterTierBadge } from "@/components/writer-tier-badge";
 import {
   writerDisplayId,
-  writerTierDetails,
   type WriterStatus,
   type WriterTier,
 } from "@/lib/writers";
@@ -63,13 +63,10 @@ export function WriterDashboardBar({
               <span className="sr-only">Account status </span>
               {statusLabels[status]}
             </span>
-            <span
-              className="ww-account-tier"
-              title={`${writerTierDetails[tier].sharePercent}% on new assignments`}
-            >
-              <span className="sr-only">Writer level </span>
-              {writerTierDetails[tier].label}
-            </span>
+          </span>
+          <span className="ww-account-level">
+            <span>Status</span>
+            <WriterTierBadge tier={tier} />
           </span>
         </span>
       </Link>

@@ -51,13 +51,20 @@ function eventRequest(
     roles,
     redirect = "https://untrusted.example.test/",
     userId,
-  }: { roles?: string[]; redirect?: string | null; userId?: string } = {},
+    invitedAt,
+  }: {
+    roles?: string[];
+    redirect?: string | null;
+    userId?: string;
+    invitedAt?: string;
+  } = {},
 ) {
   const id = "msg_test";
   const timestamp = Math.floor(Date.now() / 1000);
   const body = JSON.stringify({
     user: {
       id: userId,
+      invited_at: invitedAt,
       email: "old@example.test",
       new_email: "new@example.test",
       user_metadata: userMetadata,
@@ -177,6 +184,42 @@ it("uses the writer recovery link and preserves the main site link for a staff r
   );
   expect(enqueue.mock.calls[1][1][0].sender).toBe("speedyessays");
 });
+
+it.each(["invite", "signup"])(
+  "queues a WritersWave password setup link for a writer invitation (%s)",
+  async (action) => {
+    connectWriterFixture();
+    const enqueue =
+      vi.fn<(id: string, messages: GmailMessage[]) => Promise<void>>();
+    const response = await receiveAuthEmail(
+      eventRequest(
+        action,
+        true,
+        { registration_portal: "writerswave", full_name: "Taylor Reed" },
+        {
+          redirect: "https://app.writerswave.example.test/account",
+          userId: accountId,
+          invitedAt: action === "signup" ? "2026-12-05T16:50:40Z" : undefined,
+        },
+      ),
+      enqueue,
+    );
+    expect(response.status).toBe(200);
+    const mail = enqueue.mock.calls[0][1][0];
+    expect(mail).toMatchObject({
+      subject: "Your WritersWave invitation",
+      sender: "writerswave",
+    });
+    expect(mail.text).toContain("Set your password");
+    expect(mail.text).toContain(
+      "https://app.writerswave.example.test/account#token_hash=" +
+        firstHash +
+        "&type=invite",
+    );
+    expect(mail.text).toContain("three writing samples");
+    expect(mail.html).not.toContain("SpeedyEssays");
+  },
+);
 
 it.each([
   null,

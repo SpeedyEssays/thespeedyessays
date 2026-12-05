@@ -5,7 +5,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Clock, Download, FileUp, TriangleAlert } from "lucide-react";
+import { Check, Clock, Download, FileUp, TriangleAlert } from "lucide-react";
 import { LocalTime } from "@/components/local-time";
 import { WriterDocuments } from "@/components/writer-documents";
 import { WriterOfferActions } from "@/components/writer-offer-actions";
@@ -69,6 +69,7 @@ export function WriterOrder({
   const [applying, setApplying] = useState(false);
   const [problem, setProblem] = useState("");
   const [applied, setApplied] = useState(false);
+  const hasApplied = applied || data?.applied;
   const messagePanel = useRef<HTMLElement>(null);
   const assignmentKey = data?.assignmentId;
 
@@ -167,7 +168,7 @@ export function WriterOrder({
             <Badge variant="secondary">
               {stage
                 ? writerOrderTabLabels[stage]
-                : applied || data.applied
+                : hasApplied
                   ? "Applied"
                   : "Available"}
             </Badge>
@@ -366,15 +367,17 @@ export function WriterOrder({
               </p>
             )}
             <Button
-              disabled={applying || applied || data.applied}
+              type="button"
+              disabled={applying || hasApplied}
               onClick={() => void apply()}
-              className="bg-indigo-600 text-white hover:bg-indigo-700"
+              className={
+                hasApplied
+                  ? "min-w-28 border border-emerald-200 bg-emerald-50 text-emerald-900 disabled:opacity-100"
+                  : "min-w-28 bg-emerald-700 text-white hover:bg-emerald-800"
+              }
             >
-              {applying
-                ? "Applying…"
-                : applied || data.applied
-                  ? "Application sent"
-                  : "Apply for order"}
+              {hasApplied && <Check aria-hidden="true" />}
+              {applying ? "Applying…" : hasApplied ? "Applied!" : "Apply"}
             </Button>
           </section>
         )}
