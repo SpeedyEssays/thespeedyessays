@@ -21,6 +21,7 @@ import {
   writerExtensions,
   writerFiles,
   writerMessages,
+  writerPriceIncreases,
   writerProfiles,
 } from "../../db/schema";
 import { writerChatFields } from "./writer-private-files";
@@ -74,6 +75,8 @@ import {
 
 const orderInput = z.object({ code: z.string().trim().min(1).max(20) });
 const assignmentInput = z.object({ assignmentId: z.uuid() });
+const priceChangeInput = assignmentInput.extend({ requestId: z.uuid() });
+const priceCentsInput = z.number().int().min(0).max(2_147_483_647);
 const threadInput = assignmentInput.extend({ channel: z.enum(writerChannels) });
 const writerUploadInput = assignmentInput.extend({ fileId: z.uuid() });
 const fileName = z
@@ -864,9 +867,8 @@ export const getCustomerWriterChat = createServerFn({ method: "GET" })
 export const increaseWriterPrice = createServerFn({ method: "POST" })
   .middleware([requireAdmin])
   .validator(
-    assignmentInput.extend({
-      requestId: z.uuid(),
-      amountCents: z.number().int().positive().max(2147483647),
+    priceChangeInput.extend({
+      amountCents: priceCentsInput.positive(),
     }),
   )
   .handler(async ({ data, context }) => {
@@ -890,6 +892,42 @@ export const increaseWriterPrice = createServerFn({ method: "POST" })
         "This request was already used. Close the form and try again.",
       );
     throw new Error("This writer assignment is unavailable.");
+  });
+
+export const correctWriterPriceIncrease = createServerFn({ method: "POST" })
+  .middleware([requireAdmin])
+  .validator(
+    priceChangeInput.extend({
+      increaseId: z.uuid(),
+      previousCents: priceCentsInput,
+      amountCents: priceCentsInput,
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    const {
+      rows: [result],
+    } = await getDb().execute<{
+      outcome: string;
+      total_cents: number | null;
+    }>(sql`
+      select * from writerswave_private.correct_writer_price_increase(
+        ${data.assignmentId}::uuid, ${data.increaseId}::uuid, ${data.requestId}::uuid,
+        ${data.previousCents}::integer, ${data.amountCents}::integer, ${context.user.id}::text
+      )
+    `);
+    if (result?.outcome === "saved" && result.total_cents !== null)
+      return { feeCents: result.total_cents };
+    if (result?.outcome === "stale")
+      throw new Error(
+        "This increase was updated. Reopen the form to edit the latest amount.",
+      );
+    if (result?.outcome === "invalid-amount")
+      throw new Error("Enter a valid corrected increase in USD.");
+    if (result?.outcome === "request-used")
+      throw new Error(
+        "This request was already used. Reopen the form to try again.",
+      );
+    throw new Error("This price increase is unavailable.");
   });
 
 export const getStaffWriterOrder = createServerFn({ method: "GET" })
@@ -963,14 +1001,28 @@ export const getStaffWriterOrder = createServerFn({ method: "GET" })
       ]);
     const now = new Date();
     const assignmentIssue = writableWriterOrder(order.status) ? null : "closed";
-    const [profile, documents, extensions, eligibleWriters] = await Promise.all(
-      [
+    const [profile, documents, extensions, eligibleWriters, priceIncreases] =
+      await Promise.all([
         assignment ? getWriterProfile(assignment.writerId) : null,
         assignment ? writerDocuments(db, assignment.id) : [],
         assignment ? writerExtensionRequests(db, assignment.id) : [],
         !assignment && !assignmentIssue ? activeWriterAccounts(db) : [],
-      ],
-    );
+        assignment && order.status !== "cancelled"
+          ? db
+              .select({
+                id: writerPriceIncreases.id,
+                cents: sql<number>`coalesce(${writerPriceIncreases.correctedCents}, ${writerPriceIncreases.cents})`,
+                originalCents: writerPriceIncreases.cents,
+                createdAt: writerPriceIncreases.createdAt,
+              })
+              .from(writerPriceIncreases)
+              .where(eq(writerPriceIncreases.assignmentId, assignment.id))
+              .orderBy(
+                desc(writerPriceIncreases.createdAt),
+                desc(writerPriceIncreases.id),
+              )
+          : [],
+      ]);
     return {
       applications,
       eligibleWriters,
@@ -993,6 +1045,10 @@ export const getStaffWriterOrder = createServerFn({ method: "GET" })
         : null,
       documents,
       extensions,
+      priceIncreases: priceIncreases.map((increase) => ({
+        ...increase,
+        createdAt: increase.createdAt.toISOString(),
+      })),
       rejections: rejections.map((row) => ({
         ...row,
         at: row.at?.toISOString() ?? null,

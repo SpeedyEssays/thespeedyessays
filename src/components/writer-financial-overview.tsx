@@ -171,7 +171,9 @@ function WriterCurrent({
   const eligible = balance >= minimumWriterPayout && confirmedMethod !== null;
   const earnings = current.reduce(
     (total, row) =>
-      row.kind === "earning" || row.kind === "price-increase"
+      row.kind === "earning" ||
+      row.kind === "price-increase" ||
+      row.kind === "price-correction"
         ? total + row.cents
         : total,
     0,

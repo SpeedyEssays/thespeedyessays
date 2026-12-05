@@ -79,6 +79,11 @@ export function StaffWriterOrder({
     }, "Offer sent. Waiting for the writer to confirm.");
   }
 
+  function priceSaved(cents: number) {
+    setNotice(`Writer price updated to ${formatUSD(cents / 100)}.`);
+    refresh();
+  }
+
   function stageFile(file: { id: string; kind: WriterFileKind }) {
     void run(
       async () => {
@@ -147,12 +152,7 @@ export function StaffWriterOrder({
                       key={assignment.id}
                       assignmentId={assignment.id}
                       currentCents={assignment.feeCents}
-                      onSaved={(price) => {
-                        setNotice(
-                          `Writer price updated to ${formatUSD(price / 100)}.`,
-                        );
-                        refresh();
-                      }}
+                      onSaved={priceSaved}
                     />
                   </div>
                 )}
@@ -196,6 +196,40 @@ export function StaffWriterOrder({
                   </Button>
                 ))}
             </div>
+            {data.priceIncreases.length > 0 && (
+              <div className="space-y-2">
+                <h4 className="text-sm font-semibold">Price increases</h4>
+                <ul className="divide-y rounded-lg border">
+                  {data.priceIncreases.map((increase) => (
+                    <li
+                      key={increase.id}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
+                    >
+                      <div>
+                        <p className="font-medium tabular-nums">
+                          {formatUSD(increase.cents / 100)}
+                          {increase.cents !== increase.originalCents && (
+                            <span className="ml-2 text-xs font-normal text-muted-foreground">
+                              Originally{" "}
+                              {formatUSD(increase.originalCents / 100)}
+                            </span>
+                          )}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Added <LocalTime at={increase.createdAt} />
+                        </p>
+                      </div>
+                      <StaffWriterPrice
+                        assignmentId={assignment.id}
+                        currentCents={assignment.feeCents}
+                        increase={increase}
+                        onSaved={priceSaved}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <WriterDocuments
               files={data.documents}
               label="Private writer submissions"

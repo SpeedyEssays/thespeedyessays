@@ -557,11 +557,26 @@ export const writerPriceIncreases = pgTable.withRLS('writer_price_increases', {
   requestId: uuid('request_id').notNull().unique(),
   assignmentId: uuid('assignment_id').notNull().references(() => writerAssignments.id, { onDelete: 'cascade' }),
   cents: integer().notNull(),
+  correctedCents: integer('corrected_cents'),
   createdBy: text('created_by').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
 }, (t) => [
   index('writer_price_increases_assignment_idx').on(t.assignmentId),
   check('writer_price_increases_cents_check', sql`${t.cents} > 0`),
+  check('writer_price_increases_corrected_cents_valid', sql`${t.correctedCents} >= 0`),
+])
+
+export const writerPriceCorrections = pgTable.withRLS('writer_price_corrections', {
+  id: uuid().primaryKey(),
+  increaseId: uuid('increase_id').notNull().references(() => writerPriceIncreases.id, { onDelete: 'cascade' }),
+  previousCents: integer('previous_cents').notNull(),
+  cents: integer().notNull(),
+  correctedBy: text('corrected_by').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+}, (t) => [
+  index('writer_price_corrections_increase_idx').on(t.increaseId),
+  check('writer_price_corrections_previous_cents_check', sql`${t.previousCents} >= 0`),
+  check('writer_price_corrections_amount_valid', sql`${t.cents} >= 0 and ${t.cents} <> ${t.previousCents}`),
 ])
 
 export const supportOrderEmailThreads = pgTable.withRLS('support_order_email_threads', {
