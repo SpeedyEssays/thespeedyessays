@@ -76,7 +76,7 @@ export function WriterDashboardBar({
             <WriterTierBadge tier={tier} className="text-sm" />
           </dd>
         </div>
-        <div className="ww-account-metric">
+        <div className="ww-account-metric ww-balance-metric">
           <dt>
             <Wallet size={17} aria-hidden="true" />
             Balance

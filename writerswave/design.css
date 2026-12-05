@@ -649,7 +649,9 @@
 .ww-account-metrics {
   grid-area: metrics;
   display: grid;
-  grid-template-columns: minmax(min-content, 1fr) repeat(2, minmax(0, 1fr));
+  grid-template-columns:
+    minmax(min-content, 1fr) minmax(max-content, 1.35fr)
+    minmax(min-content, 1fr);
   min-width: 0;
   overflow: hidden;
   border: 1px solid #dbdfe7;
@@ -721,6 +723,10 @@
 .ww-account-metric a:hover {
   text-decoration: underline;
   text-underline-offset: 0.15em;
+}
+
+.ww-balance-metric a {
+  white-space: nowrap;
 }
 
 .ww-account-metric .ww-rating-empty {
@@ -1027,9 +1033,9 @@
   }
 }
 
-@media (max-width: 22rem) {
+@media (max-width: 25rem) {
   .ww-account-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(max-content, 1.35fr) minmax(min-content, 1fr);
   }
 
   .ww-tier-metric {
@@ -1048,7 +1054,11 @@
 @media (min-width: 46rem) {
   .ww-account-bar {
     grid-template-areas: "profile metrics signout";
-    grid-template-columns: minmax(11rem, 1fr) minmax(20rem, 25rem) auto;
+    grid-template-columns: minmax(11rem, 1fr) minmax(22.5rem, 27rem) auto;
+  }
+
+  .ww-account-signout {
+    margin-inline-start: 0.75rem;
   }
 
   .ww-account-signout button,
