@@ -23,9 +23,17 @@ import {
   writerMessages,
   writerPriceIncreases,
   writerProfiles,
+  writerSupportFiles,
 } from "../../db/schema";
-import { writerChatFields } from "./writer-private-files";
 import {
+  privateWriterMimeType,
+  writerChatFields,
+  writerChatFormats,
+  writerPrivateUploadInput,
+  writerSupportFileKinds,
+} from "./writer-private-files";
+import {
+  verifyWriterPrivateUploads,
   writerChatAttachmentValues,
   writerChatAttachmentView,
 } from "./writer-private-files.server";
@@ -50,6 +58,7 @@ import {
   writerChannels,
   writerFeeCents,
   writerFileKinds,
+  writerOrderFilesVisible,
   writerRating30,
   writerRejectionReasons,
   writerTierDetails,
@@ -72,6 +81,7 @@ import {
   writerOrderSummary,
   writerOrderSummaryFields,
   writerOrderWorkloads,
+  writerSupportDocuments,
   writerMessageNotifications,
   writerThreadAccess,
   type WriterDb,
@@ -267,22 +277,26 @@ export const getWriterWorkOrder = createServerFn({ method: "GET" })
     )
       throw new Error("This order is no longer available to you.");
 
-    const [applied, documents, extensions, materials] = await Promise.all([
-      db
-        .select({ id: writerApplications.orderId })
-        .from(writerApplications)
-        .where(
-          and(
-            eq(writerApplications.orderId, order.id),
-            eq(writerApplications.writerId, context.user.id),
+    const filesVisible =
+      Boolean(assignment) && writerOrderFilesVisible(order.status);
+    const [applied, documents, extensions, materials, supportFiles] =
+      await Promise.all([
+        db
+          .select({ id: writerApplications.orderId })
+          .from(writerApplications)
+          .where(
+            and(
+              eq(writerApplications.orderId, order.id),
+              eq(writerApplications.writerId, context.user.id),
+            ),
           ),
-        ),
-      assignment ? writerDocuments(db, assignment.id) : [],
-      assignment ? writerExtensionRequests(db, assignment.id) : [],
-      assignment && order.status !== "cancelled"
-        ? assignedWriterMaterials(order.id)
-        : [],
-    ]);
+        assignment && filesVisible ? writerDocuments(db, assignment.id) : [],
+        assignment ? writerExtensionRequests(db, assignment.id) : [],
+        filesVisible ? assignedWriterMaterials(order.id) : [],
+        assignment && filesVisible
+          ? writerSupportDocuments(db, order.id, assignment.id)
+          : [],
+      ]);
     const revisionStart =
       order.status === "revision"
         ? (assignment?.revisionStartedAt?.toISOString() ??
@@ -316,8 +330,16 @@ export const getWriterWorkOrder = createServerFn({ method: "GET" })
         draftPreview: order.extras.draftPreview === true,
       },
       documents,
-      extensions,
+      extensions: filesVisible
+        ? extensions
+        : extensions.map((item) => ({
+            ...item,
+            draftId: null,
+            draftName: null,
+          })),
       materials,
+      supportFiles,
+      filesVisible,
     };
   });
 
@@ -548,6 +570,86 @@ export const finishWriterFileUpload = createServerFn({ method: "POST" })
     });
   });
 
+export const shareWriterSupportFile = createServerFn({ method: "POST" })
+  .middleware([requireAdmin])
+  .validator(
+    assignmentInput.extend({
+      file: writerPrivateUploadInput,
+      kind: z.enum(writerSupportFileKinds),
+      note: z.string().trim().max(2000),
+    }),
+  )
+  .handler(({ data, context }) =>
+    getDb().transaction(async (tx) => {
+      const { order, assignment } = await findWriterAssignment(
+        tx,
+        data.assignmentId,
+        true,
+      );
+      if (
+        assignment.releasedAt ||
+        assignment.decision === "rejected" ||
+        order.status === "cancelled"
+      )
+        throw new Error(
+          "Choose a current writer assignment to share this file.",
+        );
+      const { id, name, size } = data.file;
+      await verifyWriterPrivateUploads(
+        tx,
+        context.user.id,
+        "support",
+        [
+          {
+            ...data.file,
+            mimeType: privateWriterMimeType(name, writerChatFormats),
+          },
+        ],
+        assignment.id,
+      );
+      const [saved] = await tx
+        .insert(writerSupportFiles)
+        .values({
+          id,
+          name,
+          size,
+          assignmentId: assignment.id,
+          kind: data.kind,
+          uploadedBy: context.user.id,
+        })
+        .onConflictDoNothing({ target: writerSupportFiles.id })
+        .returning();
+      if (!saved) {
+        const [existing] = await tx
+          .select({ id: writerSupportFiles.id })
+          .from(writerSupportFiles)
+          .where(
+            and(
+              eq(writerSupportFiles.id, id),
+              eq(writerSupportFiles.assignmentId, assignment.id),
+              eq(writerSupportFiles.uploadedBy, context.user.id),
+              eq(writerSupportFiles.name, name),
+              eq(writerSupportFiles.size, size),
+              eq(writerSupportFiles.kind, data.kind),
+            ),
+          );
+        if (!existing) throw new Error("Select the file again to share it.");
+        return;
+      }
+
+      const notice = writerOrderFilesVisible(order.status)
+        ? "A new file is available under Support Files."
+        : "Support saved a file for this order. It will appear under Support Files if the order returns for revision.";
+      await tx.insert(writerMessages).values({
+        assignmentId: assignment.id,
+        channel: "team",
+        sender: "staff",
+        supportName: context.user.supportName,
+        body: greetWriter(data.note ? notice + "\n\n" + data.note : notice),
+      });
+    }),
+  );
+
 export const requestWriterExtension = createServerFn({ method: "POST" })
   .middleware([requireWriter])
   .validator(
@@ -676,7 +778,12 @@ export const getWriterThread = createServerFn({ method: "GET" })
   .validator(threadInput)
   .handler(async ({ data, context }) => {
     const db = getDb();
-    await writerThreadAccess(db, context.user, data.assignmentId, data.channel);
+    const access = await writerThreadAccess(
+      db,
+      context.user,
+      data.assignmentId,
+      data.channel,
+    );
     const rows = await db
       .select({ message: writerMessages, writerName: writerProfiles.name })
       .from(writerMessages)
@@ -697,18 +804,25 @@ export const getWriterThread = createServerFn({ method: "GET" })
       )
       .orderBy(desc(writerMessages.id))
       .limit(200);
-    return rows.reverse().map(({ message: row, writerName }) => ({
-      id: row.id,
-      sender: row.sender,
-      supportName: row.supportName,
-      writerName:
-        data.channel === "team" && row.sender === "writer" ? writerName : null,
-      attachment:
-        data.channel === "team" ? writerChatAttachmentView("order", row) : null,
-      body: row.body,
-      at: row.createdAt.toISOString(),
-      readAt: row.readAt?.toISOString() ?? null,
-    }));
+    return rows
+      .reverse()
+      .filter(({ message }) => access.filesVisible || message.body)
+      .map(({ message: row, writerName }) => ({
+        id: row.id,
+        sender: row.sender,
+        supportName: row.supportName,
+        writerName:
+          data.channel === "team" && row.sender === "writer"
+            ? writerName
+            : null,
+        attachment:
+          data.channel === "team" && access.filesVisible
+            ? writerChatAttachmentView("order", row)
+            : null,
+        body: row.body,
+        at: row.createdAt.toISOString(),
+        readAt: row.readAt?.toISOString() ?? null,
+      }));
   });
 
 export const sendWriterMessage = createServerFn({ method: "POST" })
@@ -737,6 +851,10 @@ export const sendWriterMessage = createServerFn({ method: "POST" })
       )
         throw new Error(
           "Writers can attach files only in conversations with Support.",
+        );
+      if (data.attachment && !actor.filesVisible)
+        throw new Error(
+          "Order attachments reopen if the order returns for revision.",
         );
       const attachment = await writerChatAttachmentValues(
         tx,
@@ -1010,28 +1128,35 @@ export const getStaffWriterOrder = createServerFn({ method: "GET" })
       ]);
     const now = new Date();
     const assignmentIssue = writableWriterOrder(order.status) ? null : "closed";
-    const [profile, documents, extensions, eligibleWriters, priceIncreases] =
-      await Promise.all([
-        assignment ? getWriterProfile(assignment.writerId) : null,
-        assignment ? writerDocuments(db, assignment.id) : [],
-        assignment ? writerExtensionRequests(db, assignment.id) : [],
-        !assignment && !assignmentIssue ? activeWriterAccounts(db) : [],
-        assignment && order.status !== "cancelled"
-          ? db
-              .select({
-                id: writerPriceIncreases.id,
-                cents: sql<number>`coalesce(${writerPriceIncreases.correctedCents}, ${writerPriceIncreases.cents})`,
-                originalCents: writerPriceIncreases.cents,
-                createdAt: writerPriceIncreases.createdAt,
-              })
-              .from(writerPriceIncreases)
-              .where(eq(writerPriceIncreases.assignmentId, assignment.id))
-              .orderBy(
-                desc(writerPriceIncreases.createdAt),
-                desc(writerPriceIncreases.id),
-              )
-          : [],
-      ]);
+    const [
+      profile,
+      documents,
+      extensions,
+      eligibleWriters,
+      priceIncreases,
+      supportFiles,
+    ] = await Promise.all([
+      assignment ? getWriterProfile(assignment.writerId) : null,
+      assignment ? writerDocuments(db, assignment.id) : [],
+      assignment ? writerExtensionRequests(db, assignment.id) : [],
+      !assignment && !assignmentIssue ? activeWriterAccounts(db) : [],
+      assignment && order.status !== "cancelled"
+        ? db
+            .select({
+              id: writerPriceIncreases.id,
+              cents: sql<number>`coalesce(${writerPriceIncreases.correctedCents}, ${writerPriceIncreases.cents})`,
+              originalCents: writerPriceIncreases.cents,
+              createdAt: writerPriceIncreases.createdAt,
+            })
+            .from(writerPriceIncreases)
+            .where(eq(writerPriceIncreases.assignmentId, assignment.id))
+            .orderBy(
+              desc(writerPriceIncreases.createdAt),
+              desc(writerPriceIncreases.id),
+            )
+        : [],
+      writerSupportDocuments(db, order.id),
+    ]);
     const candidates = assignment
       ? []
       : [
@@ -1071,6 +1196,8 @@ export const getStaffWriterOrder = createServerFn({ method: "GET" })
         : null,
       documents,
       extensions,
+      supportFiles,
+      filesVisibleToWriter: writerOrderFilesVisible(order.status),
       priceIncreases: priceIncreases.map((increase) => ({
         ...increase,
         createdAt: increase.createdAt.toISOString(),

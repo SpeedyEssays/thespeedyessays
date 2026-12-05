@@ -24,6 +24,7 @@ import type { OrderRequestKind, OrderRequestStatus } from '../src/lib/order-requ
 import type { WalletEntryKind } from '../src/lib/wallet'
 import type { WriterFinanceKind, WriterPayoutStatus } from '../src/lib/writer-finance'
 import type { WriterApplicationKind, WriterIdentityKind } from '../src/lib/writer-application'
+import type { WriterSupportFileKind } from '../src/lib/writer-private-files'
 import type { WriterVerificationEvidenceKind, WriterVerificationReason, WriterVerificationStatus } from '../src/lib/writer-verification'
 import type { WriterChannel, WriterDecision, WriterFileKind, WriterPayoutMethod, WriterRejectionReason, WriterStatus, WriterTicketCategory, WriterTier } from '../src/lib/writers'
 
@@ -625,6 +626,21 @@ export const writerFiles = pgTable.withRLS('writer_files', {
   index('writer_files_assignment_idx').on(t.assignmentId, t.createdAt.desc()),
   check('writer_files_kind_valid', sql`${t.kind} in ('draft','final','material','inspection','originality')`),
   check('writer_files_size_valid', sql`${t.size} > 0`),
+])
+
+export const writerSupportFiles = pgTable.withRLS('writer_support_files', {
+  id: uuid().primaryKey(),
+  assignmentId: uuid('assignment_id').notNull().references(() => writerAssignments.id, { onDelete: 'cascade' }),
+  kind: text().$type<WriterSupportFileKind>().notNull(),
+  name: text().notNull(),
+  size: integer().notNull(),
+  uploadedBy: text('uploaded_by').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('writer_support_files_assignment_idx').on(t.assignmentId, t.createdAt.desc()),
+  check('writer_support_files_kind_check', sql`${t.kind} in ('inspection', 'originality', 'grammar', 'other')`),
+  check('writer_support_files_name_check', sql`char_length(${t.name}) between 1 and 200`),
+  check('writer_support_files_size_check', sql`${t.size} between 1 and 20971520`),
 ])
 
 export const writerExtensions = pgTable.withRLS('writer_extensions', {

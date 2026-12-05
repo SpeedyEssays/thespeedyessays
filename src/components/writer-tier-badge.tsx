@@ -8,12 +8,19 @@ const colors: Record<WriterTier, string> = {
   expert: "border-violet-200 bg-violet-100 text-violet-950",
 };
 
-export function WriterTierBadge({ tier }: { tier: WriterTier }) {
+export function WriterTierBadge({
+  tier,
+  className,
+}: {
+  tier: WriterTier;
+  className?: string;
+}) {
   return (
     <span
       className={cn(
         "inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold leading-tight",
         colors[tier],
+        className,
       )}
       title={`${writerTierDetails[tier].sharePercent}% on new assignments`}
     >

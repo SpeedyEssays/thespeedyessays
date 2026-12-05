@@ -41,7 +41,7 @@ export async function uploadWriterFile(
 }
 
 export async function uploadPrivateWriterFile(
-  writerId: string,
+  folderId: string,
   purpose: WriterPrivatePurpose,
   draft: ChatAttachmentDraft,
   formats: readonly WriterFileExtension[],
@@ -54,7 +54,7 @@ export async function uploadPrivateWriterFile(
   await uploadWriterFile(
     {
       bucket: writerPrivateBucket,
-      path: writerPrivateObjectPath(writerId, purpose, id),
+      path: writerPrivateObjectPath(folderId, purpose, id),
       cacheControl: "0",
     },
     file.slice(0, file.size, mimeType),

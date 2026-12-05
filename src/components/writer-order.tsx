@@ -5,9 +5,17 @@ import {
   useRef,
   useState,
 } from "react";
-import { Check, Clock, Download, FileUp, TriangleAlert } from "lucide-react";
+import {
+  Check,
+  Clock,
+  Download,
+  FileUp,
+  FolderOpen,
+  TriangleAlert,
+} from "lucide-react";
 import { LocalTime } from "@/components/local-time";
 import { WriterDocuments } from "@/components/writer-documents";
+import { SupportFileList } from "@/components/writer-support-files";
 import { WriterOfferActions } from "@/components/writer-offer-actions";
 import { WriterChat } from "@/components/writer-chat";
 import { Badge } from "@/components/ui/badge";
@@ -254,7 +262,13 @@ export function WriterOrder({
           />
         </section>
       )}
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
+      <div
+        className={
+          assignmentId && !data.filesVisible
+            ? "grid items-start gap-5"
+            : "grid items-start gap-5 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]"
+        }
+      >
         <section
           className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
           aria-labelledby="writer-brief"
@@ -302,7 +316,7 @@ export function WriterOrder({
               )}
             </div>
           )}
-          {assignmentId && data.materials.length > 0 && (
+          {data.filesVisible && data.materials.length > 0 && (
             <section className="space-y-2">
               <h3 className="font-sans text-sm font-bold">
                 Customer materials
@@ -322,35 +336,60 @@ export function WriterOrder({
               ))}
             </section>
           )}
+          {stage === "approved" && (
+            <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+              Order files become available again if the order returns for
+              revision.
+            </p>
+          )}
         </section>
-        {assignmentId ? (
-          !isOffer && (
+        {assignmentId && data.filesVisible && (
+          <div className="min-w-0 space-y-4">
             <section
-              className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-              aria-labelledby="writer-files-heading"
+              className="space-y-3 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-5 shadow-sm"
+              aria-labelledby="writer-support-files-heading"
             >
               <h2
-                id="writer-files-heading"
-                className="font-sans text-lg font-bold"
+                id="writer-support-files-heading"
+                className="flex items-center gap-2 font-sans text-lg font-bold"
               >
-                Submissions to Support
+                <FolderOpen
+                  className="size-5 text-indigo-800"
+                  aria-hidden="true"
+                />{" "}
+                Support Files
               </h2>
-              <p className="text-sm text-slate-600">
-                Support reviews your files and delivers the customer copy.
-              </p>
-              {canSubmit && (
-                <WriterUpload
-                  assignmentId={assignmentId}
-                  onComplete={changed}
-                />
-              )}
-              <WriterDocuments
-                label="Your submitted files"
-                files={data.documents}
-              />
+              <SupportFileList files={data.supportFiles} />
             </section>
-          )
-        ) : (
+            {!isOffer && (
+              <section
+                className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+                aria-labelledby="writer-files-heading"
+              >
+                <h2
+                  id="writer-files-heading"
+                  className="font-sans text-lg font-bold"
+                >
+                  Submissions to Support
+                </h2>
+                <p className="text-sm text-slate-600">
+                  Support reviews your files and delivers the customer copy.
+                </p>
+                {canSubmit && (
+                  <WriterUpload
+                    assignmentId={assignmentId}
+                    onComplete={changed}
+                  />
+                )}
+                <WriterDocuments
+                  label="Your submitted files"
+                  files={data.documents}
+                />
+              </section>
+            )}
+          </div>
+        )}
+        {!assignmentId && (
           <section
             className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
             aria-labelledby="writer-apply"
@@ -412,6 +451,7 @@ export function WriterOrder({
                     assignmentId={assignmentId}
                     channel="team"
                     sender="writer"
+                    filesVisible={data.filesVisible}
                     markReadOnOpen={chat === "team"}
                     onRead={onChange}
                   />
@@ -627,7 +667,9 @@ function WriterExtensions({
             </Badge>
           </div>
           <p className="break-words whitespace-pre-wrap">{item.reason}</p>
-          <p className="break-all text-xs text-slate-500">{item.draftName}</p>
+          {order.filesVisible && item.draftName && (
+            <p className="break-all text-xs text-slate-500">{item.draftName}</p>
+          )}
         </div>
       ))}
       {problem && (

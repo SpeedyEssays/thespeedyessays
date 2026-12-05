@@ -5,6 +5,7 @@ import { streamOrderFile } from "@/lib/files.server";
 import { customerFileAccess } from "@/lib/orders";
 import { readSessionUser, supabaseServerClient } from "@/lib/session.server";
 import { writerMayReadMaterial } from "@/lib/writers.server";
+import { writerOrderFilesVisible } from "@/lib/writers";
 
 function fileNotFound() {
   return new Response("File not found.", {
@@ -28,7 +29,7 @@ export async function serveOrderFile(request: Request, fileId: string) {
   if (user.isWriter) {
     if (
       record.file.kind !== "brief" ||
-      record.status === "cancelled" ||
+      !writerOrderFilesVisible(record.status) ||
       !(await writerMayReadMaterial(user.id, record.file.orderId))
     )
       return fileNotFound();

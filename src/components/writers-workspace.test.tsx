@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-router";
 import { expect, it, vi } from "vitest";
 import { WritersWorkspace, writerWorkspaceSearch } from "./writers-workspace";
+import { WriterOrder } from "./writer-order";
 import {
   applyForWriterOrder,
   getWriterWorkOrder,
@@ -31,6 +32,7 @@ vi.mock("@/lib/writers.functions", () => ({
 vi.mock("@/components/writer-support", () => ({
   WriterSupportWidget: () => null,
 }));
+vi.mock("@/components/writer-chat", () => ({ WriterChat: () => null }));
 
 const initial: Awaited<ReturnType<typeof getWriterWorkspace>> = {
   account: {
@@ -94,8 +96,9 @@ it("shows Rating 30 in the header and navigates the Writing Guide above Legal", 
   expect(within(header).getByText("Welcome, Taylor Reed")).toBeInTheDocument();
   expect(within(header).getByText("Writer ID WW-40021")).toBeInTheDocument();
   expect(within(header).getByText("Active")).toBeInTheDocument();
-  expect(within(header).getByText("Status")).toBeInTheDocument();
-  expect(within(header).getByText("Advanced")).toBeInTheDocument();
+  const summary = within(header).getByLabelText("Writer account summary");
+  expect(within(summary).getByText("Status")).toBeInTheDocument();
+  expect(within(summary).getByText("Advanced")).toBeInTheDocument();
   expect(
     within(header).getByRole("link", { name: /USD\s83\.00/ }),
   ).toBeInTheDocument();
@@ -172,30 +175,33 @@ it("shows Rating 30 in the header and navigates the Writing Guide above Legal", 
   ).not.toBeInTheDocument();
 });
 
+const detail = {
+  ...initial.work.market[0],
+  submitted: false,
+  applied: false,
+  brief: {
+    level: "Undergraduate",
+    style: "APA",
+    sources: 5,
+    service: "writing",
+    language: null,
+    software: null,
+    softwareDetails: null,
+    instructions: "Review urban planning case studies.",
+    speakerNotes: false,
+    abstractPage: false,
+    draftPreview: false,
+  },
+  extensions: [],
+  documents: [],
+  materials: [],
+  supportFiles: [],
+  filesVisible: false,
+} as Awaited<ReturnType<typeof getWriterWorkOrder>>;
+
 it("confirms an order application and stays on the open order in Available orders", async () => {
   const user = userEvent.setup();
   const order = initial.work.market[0];
-  const detail = {
-    ...order,
-    submitted: false,
-    applied: false,
-    brief: {
-      level: "Undergraduate",
-      style: "APA",
-      sources: 5,
-      service: "writing",
-      language: null,
-      software: null,
-      softwareDetails: null,
-      instructions: "Review urban planning case studies.",
-      speakerNotes: false,
-      abstractPage: false,
-      draftPreview: false,
-    },
-    extensions: [],
-    documents: [],
-    materials: [],
-  } as Awaited<ReturnType<typeof getWriterWorkOrder>>;
   vi.mocked(getWriterWorkOrder).mockResolvedValue(detail);
   vi.mocked(applyForWriterOrder).mockImplementation(async () => {
     vi.mocked(getWriterWorkOrder).mockResolvedValue({
@@ -240,3 +246,65 @@ it("confirms an order application and stays on the open order in Available order
   });
   vi.mocked(getWriterWorkspace).mockResolvedValue(null as never);
 });
+
+it.each(["approved", "revision"] as const)(
+  "shows the appropriate file sections on a writer’s %s order",
+  async (stage) => {
+    vi.mocked(getWriterWorkOrder).mockResolvedValue({
+      ...detail,
+      stage,
+      assignmentId: "assignment",
+      filesVisible: stage === "revision",
+      materials: [{ id: 41, name: "brief.pdf", size: 500 }],
+      documents: [
+        {
+          id: "draft",
+          kind: "draft",
+          name: "draft.docx",
+          size: 600,
+          at: "2026-12-05T18:00:00Z",
+        },
+      ],
+      supportFiles: [
+        {
+          id: "report",
+          kind: "grammar",
+          name: "feedback.pdf",
+          size: 100,
+          at: "2026-12-05T18:30:00Z",
+          writerName: "Taylor Reed",
+        },
+      ],
+    });
+    render(
+      <WriterOrder
+        code={detail.code}
+        onChange={vi.fn()}
+        onApplied={vi.fn()}
+        onDecline={vi.fn()}
+      />,
+    );
+    await screen.findByRole("heading", { name: "Order brief" });
+    if (stage === "approved") {
+      expect(screen.queryByText("brief.pdf")).not.toBeInTheDocument();
+      expect(screen.queryByText("draft.docx")).not.toBeInTheDocument();
+      expect(screen.queryByText("feedback.pdf")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("heading", { name: "Support Files" }),
+      ).not.toBeInTheDocument();
+    } else {
+      expect(screen.getByText("brief.pdf")).toBeInTheDocument();
+      expect(
+        within(
+          screen.getByRole("region", { name: "Your submitted files" }),
+        ).getByText("draft.docx"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("link", { name: "Download feedback.pdf" }),
+      ).toHaveAttribute("href", "/api/writer-private-files/support-report");
+      expect(
+        screen.getByRole("button", { name: "Submit to Support" }),
+      ).toBeInTheDocument();
+    }
+  },
+);

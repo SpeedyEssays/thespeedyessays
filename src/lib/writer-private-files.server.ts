@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../../db";
 import {
@@ -6,8 +6,10 @@ import {
   writerAssessments,
   writerAssignments,
   writerMessages,
+  writerSupportFiles,
   writerSupportTickets,
   writerTicketMessages,
+  orders,
 } from "../../db/schema";
 import type { ChatAttachment } from "./chat-message";
 import { readSessionUser, supabaseServerClient } from "./session.server";
@@ -20,15 +22,17 @@ import {
   type WriterPrivateUpload,
 } from "./writer-private-files";
 import type { WriterDb } from "./writers.server";
+import { writerOrderFilesVisible } from "./writers";
 
 export async function verifyWriterPrivateUploads(
   db: Pick<WriterDb, "execute">,
-  writerId: string,
+  ownerId: string,
   purpose: WriterPrivatePurpose,
   files: readonly (WriterPrivateUpload & { mimeType: string | null })[],
+  folderId = ownerId,
 ) {
   const paths = files.map((file) =>
-    writerPrivateObjectPath(writerId, purpose, file.id),
+    writerPrivateObjectPath(folderId, purpose, file.id),
   );
   const { rows } = await db.execute<{
     path: string;
@@ -37,7 +41,7 @@ export async function verifyWriterPrivateUploads(
   }>(sql`
     select name as path, metadata ->> 'size' as size, metadata ->> 'mimetype' as mime
     from storage.objects
-    where bucket_id = ${writerPrivateBucket} and owner_id = ${writerId}
+    where bucket_id = ${writerPrivateBucket} and owner_id = ${ownerId}
       and name in (${sql.join(
         paths.map((path) => sql`${path}`),
         sql`, `,
@@ -103,7 +107,7 @@ const missing = () =>
   });
 
 export async function serveWriterPrivateFile(key: string) {
-  const match = /^(application|order|ticket)-(.+)$/.exec(key);
+  const match = /^(application|order|ticket|support)-(.+)$/.exec(key);
   if (!match) return missing();
   const [, scope, id] = match;
   if (!z.uuid().safeParse(id).success) return missing();
@@ -111,6 +115,39 @@ export async function serveWriterPrivateFile(key: string) {
   if (!user || user.isAdmin === Boolean(user.isWriter)) return missing();
 
   const db = getDb();
+  if (scope === "support") {
+    const [report] = await db
+      .select({
+        assignmentId: writerSupportFiles.assignmentId,
+        name: writerSupportFiles.name,
+        writerId: writerAssignments.writerId,
+        releasedAt: writerAssignments.releasedAt,
+        status: orders.status,
+      })
+      .from(writerSupportFiles)
+      .innerJoin(
+        writerAssignments,
+        eq(writerAssignments.id, writerSupportFiles.assignmentId),
+      )
+      .innerJoin(orders, eq(orders.id, writerAssignments.orderId))
+      .where(eq(writerSupportFiles.id, id));
+    if (
+      !report ||
+      (!user.isAdmin &&
+        (user.id !== report.writerId ||
+          user.writerStatus !== "active" ||
+          report.releasedAt ||
+          !writerOrderFilesVisible(report.status)))
+    )
+      return missing();
+    return downloadWriterPrivateFile(
+      report.assignmentId,
+      "support",
+      id,
+      report.name,
+    );
+  }
+
   const [file] =
     scope === "application"
       ? await db
@@ -140,12 +177,19 @@ export async function serveWriterPrivateFile(key: string) {
               writerAssignments,
               eq(writerAssignments.id, writerMessages.assignmentId),
             )
+            .innerJoin(orders, eq(orders.id, writerAssignments.orderId))
             .where(
               and(
                 eq(writerMessages.attachmentId, id),
                 eq(writerMessages.channel, "team"),
                 eq(writerMessages.sender, "writer"),
                 isNull(writerMessages.removedAt),
+                user.isAdmin
+                  ? undefined
+                  : and(
+                      isNull(writerAssignments.releasedAt),
+                      notInArray(orders.status, ["approved", "cancelled"]),
+                    ),
               ),
             )
         : await db
@@ -173,14 +217,27 @@ export async function serveWriterPrivateFile(key: string) {
   )
     return missing();
 
-  const purpose = scope === "application" ? "application" : "chat";
-  const path = writerPrivateObjectPath(file.writerId, purpose, id);
+  return downloadWriterPrivateFile(
+    file.writerId,
+    scope === "application" ? "application" : "chat",
+    id,
+    file.name,
+  );
+}
+
+async function downloadWriterPrivateFile(
+  folderId: string,
+  purpose: WriterPrivatePurpose,
+  id: string,
+  name: string,
+) {
+  const path = writerPrivateObjectPath(folderId, purpose, id);
   const { data: stream } = await supabaseServerClient()
     .storage.from(writerPrivateBucket)
     .download(path)
     .asStream();
   if (!stream) return missing();
-  const filename = encodeURIComponent(file.name).replace(
+  const filename = encodeURIComponent(name).replace(
     /['()*]/g,
     (char) => "%" + char.charCodeAt(0).toString(16),
   );

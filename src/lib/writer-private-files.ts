@@ -60,13 +60,13 @@ export const writerPrivateUploadInput = z.object({
 });
 
 export type WriterPrivateUpload = z.infer<typeof writerPrivateUploadInput>;
-export type WriterPrivatePurpose = "application" | "chat";
+export type WriterPrivatePurpose = "application" | "chat" | "support";
 export function writerPrivateObjectPath(
-  writerId: string,
+  folderId: string,
   purpose: WriterPrivatePurpose,
   id: string,
 ) {
-  return writerId + "/" + purpose + "/" + id;
+  return folderId + "/" + purpose + "/" + id;
 }
 
 export function checkWriterPrivateFile(
@@ -85,3 +85,23 @@ export const writerChatFields = z.object({
   body: z.string().trim(),
   attachment: writerPrivateUploadInput.optional(),
 });
+
+export const writerSupportFileKinds = [
+  "inspection",
+  "originality",
+  "grammar",
+  "other",
+] as const;
+export type WriterSupportFileKind = (typeof writerSupportFileKinds)[number];
+export const writerSupportFileLabels: Record<WriterSupportFileKind, string> = {
+  inspection: "Inspection report",
+  originality: "AI or originality report",
+  grammar: "Grammar report",
+  other: "Other feedback",
+};
+
+export type WriterSupportFileView = WriterPrivateUpload & {
+  kind: WriterSupportFileKind;
+  at: string;
+  writerName: string;
+};

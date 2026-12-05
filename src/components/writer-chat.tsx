@@ -20,6 +20,7 @@ export function WriterChat({
   channel,
   sender,
   writable = true,
+  filesVisible = true,
   readOnlyNotice,
   markReadOnOpen,
   onRead,
@@ -28,6 +29,7 @@ export function WriterChat({
   channel: WriterChannel;
   sender: "writer" | "staff" | "client";
   writable?: boolean;
+  filesVisible?: boolean;
   readOnlyNotice?: string;
   markReadOnOpen?: boolean;
   onRead?: () => void;
@@ -36,7 +38,8 @@ export function WriterChat({
     () => getWriterThread({ data: { assignmentId, channel } }),
     [assignmentId, channel],
   );
-  const canAttach = sender === "writer" && channel === "team" && writable;
+  const canAttach =
+    sender === "writer" && channel === "team" && writable && filesVisible;
   const send = useCallback(
     async (body: string, draft?: ChatAttachmentDraft) => {
       const attachment = canAttach
@@ -57,7 +60,7 @@ export function WriterChat({
 
   return (
     <ChatThread
-      key={assignmentId + ":" + channel}
+      key={assignmentId + ":" + channel + ":" + filesVisible}
       load={load}
       send={send}
       ownSender={sender}

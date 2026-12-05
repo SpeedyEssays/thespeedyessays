@@ -247,6 +247,7 @@ it.each([
       sender: "writer",
       writable,
       readReceipt: true,
+      filesVisible: status !== "approved",
     });
   },
 );

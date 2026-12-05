@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowUpRight, Star, Wallet } from "lucide-react";
+import { ArrowUpRight, BadgeCheck, Star, Wallet } from "lucide-react";
 import { SignOut } from "@/components/sign-out";
 import { WriterTierBadge } from "@/components/writer-tier-badge";
 import {
@@ -64,13 +64,18 @@ export function WriterDashboardBar({
               {statusLabels[status]}
             </span>
           </span>
-          <span className="ww-account-level">
-            <span>Status</span>
-            <WriterTierBadge tier={tier} />
-          </span>
         </span>
       </Link>
       <dl className="ww-account-metrics" aria-label="Writer account summary">
+        <div className="ww-account-metric ww-tier-metric">
+          <dt>
+            <BadgeCheck size={17} aria-hidden="true" />
+            Status
+          </dt>
+          <dd>
+            <WriterTierBadge tier={tier} className="text-sm" />
+          </dd>
+        </div>
         <div className="ww-account-metric">
           <dt>
             <Wallet size={17} aria-hidden="true" />

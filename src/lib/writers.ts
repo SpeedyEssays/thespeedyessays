@@ -154,6 +154,10 @@ export function writerCustomerChatOpen(orderStatus: string) {
   return orderStatus !== "approved" && orderStatus !== "cancelled";
 }
 
+export function writerOrderFilesVisible(status: string) {
+  return status !== "approved" && status !== "cancelled";
+}
+
 export function writerTurnaroundMs(customerDueAt: Date, now: Date) {
   return Math.max(0, Math.floor((customerDueAt.getTime() - now.getTime()) / 5));
 }

@@ -18,6 +18,7 @@ import {
   writerFiles,
   writerMessages,
   writerProfiles,
+  writerSupportFiles,
 } from "../../db/schema";
 import type { SessionUser } from "./session.server";
 import {
@@ -32,6 +33,7 @@ import {
   writerCustomerChatOpen,
   writerFeeCents,
   writerOrderTab,
+  writerOrderFilesVisible,
   writerTurnaroundMs,
   type WriterChannel,
   type WriterTier,
@@ -286,6 +288,41 @@ export async function writerExtensionRequests(
   }));
 }
 
+export async function writerSupportDocuments(
+  db: WriterDb,
+  orderId: number,
+  assignmentId?: string,
+) {
+  const files = await db
+    .select({
+      id: writerSupportFiles.id,
+      kind: writerSupportFiles.kind,
+      name: writerSupportFiles.name,
+      size: writerSupportFiles.size,
+      at: writerSupportFiles.createdAt,
+      writerName: writerProfiles.name,
+    })
+    .from(writerSupportFiles)
+    .innerJoin(
+      writerAssignments,
+      eq(writerAssignments.id, writerSupportFiles.assignmentId),
+    )
+    .innerJoin(
+      writerProfiles,
+      eq(writerProfiles.userId, writerAssignments.writerId),
+    )
+    .where(
+      and(
+        eq(writerAssignments.orderId, orderId),
+        assignmentId
+          ? eq(writerSupportFiles.assignmentId, assignmentId)
+          : undefined,
+      ),
+    )
+    .orderBy(desc(writerSupportFiles.createdAt), desc(writerSupportFiles.id));
+  return files.map(({ at, ...file }) => ({ ...file, at: at.toISOString() }));
+}
+
 export async function assignedWriterMaterials(orderId: number) {
   const rows = await getDb()
     .select({
@@ -345,6 +382,7 @@ export async function writerThreadAccess(
       sender: "writer" as const,
       writable: channel === "team" || writerCustomerChatOpen(order.status),
       readReceipt: true,
+      filesVisible: writerOrderFilesVisible(order.status),
     };
   }
   if (user.isAdmin && !user.isWriter)
@@ -352,6 +390,7 @@ export async function writerThreadAccess(
       sender: "staff" as const,
       writable: channel === "team" && live,
       readReceipt: channel === "team",
+      filesVisible: true,
     };
   if (
     !user.isWriter &&
@@ -371,6 +410,7 @@ export async function writerThreadAccess(
         writer?.status === "active" &&
         writerCustomerChatOpen(order.status),
       readReceipt: true,
+      filesVisible: false,
     };
   }
   throw new Error("This conversation is unavailable.");

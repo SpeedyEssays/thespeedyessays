@@ -5,6 +5,7 @@ import { writerFiles } from "../../db/schema";
 import { streamOrderFile } from "@/lib/files.server";
 import { readSessionUser, supabaseServerClient } from "@/lib/session.server";
 import { requireWriterAssignment } from "@/lib/writers.server";
+import { writerOrderFilesVisible } from "@/lib/writers";
 
 function missingFile() {
   return new Response("File not found.", {
@@ -26,7 +27,12 @@ export async function serveWriterFile(id: string) {
 
   if (user.isWriter) {
     try {
-      await requireWriterAssignment(db, user.id, file.assignmentId);
+      const { order } = await requireWriterAssignment(
+        db,
+        user.id,
+        file.assignmentId,
+      );
+      if (!writerOrderFilesVisible(order.status)) return missingFile();
     } catch {
       return missingFile();
     }

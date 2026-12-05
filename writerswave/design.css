@@ -646,24 +646,14 @@
   color: #a1243c;
 }
 
-.ww-account-level {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.25rem 0.45rem;
-  color: #556179;
-  font-size: 0.8125rem;
-  font-weight: 600;
-}
-
 .ww-account-metrics {
   grid-area: metrics;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(min-content, 1fr) repeat(2, minmax(0, 1fr));
   min-width: 0;
+  overflow: hidden;
   border: 1px solid #dbdfe7;
   border-radius: 0.7rem;
-  background: linear-gradient(90deg, #e9f6ef 50%, #f2edfa 50%);
 }
 
 .ww-account-metric {
@@ -672,13 +662,30 @@
   --ww-metric-icon: #307158;
   min-width: 0;
   padding: 0.35rem clamp(0.55rem, 1.2vw, 0.8rem) 0.4rem;
+  background: #e9f6ef;
 }
 
 .ww-account-metric + .ww-account-metric {
+  border-left: 1px solid #dbdfe7;
+}
+
+.ww-account-metric:last-child {
   --ww-metric-label: #57476f;
   --ww-metric-value: #473072;
   --ww-metric-icon: #6b4e9b;
-  border-left: 1px solid #dbdfe7;
+  background: #f2edfa;
+}
+
+.ww-tier-metric {
+  --ww-metric-label: #3e3560;
+  --ww-metric-icon: #604291;
+  background: #faf7ff;
+}
+
+.ww-tier-metric dd {
+  display: flex;
+  align-items: center;
+  min-height: 1.65rem;
 }
 
 .ww-account-metric dt,
@@ -1020,10 +1027,28 @@
   }
 }
 
+@media (max-width: 22rem) {
+  .ww-account-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ww-tier-metric {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    border-bottom: 1px solid #dbdfe7;
+  }
+
+  .ww-tier-metric + .ww-account-metric {
+    border-left: 0;
+  }
+}
+
 @media (min-width: 46rem) {
   .ww-account-bar {
     grid-template-areas: "profile metrics signout";
-    grid-template-columns: minmax(11rem, 1fr) minmax(15rem, 20rem) auto;
+    grid-template-columns: minmax(11rem, 1fr) minmax(20rem, 25rem) auto;
   }
 
   .ww-account-signout button,

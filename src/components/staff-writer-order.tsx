@@ -4,6 +4,7 @@ import { UnreadBadge } from "@/components/chat-indicators";
 import { LocalTime } from "@/components/local-time";
 import { StaffWriterAdjustments } from "@/components/staff-writer-finance";
 import { StaffWriterPrice } from "@/components/staff-writer-price";
+import { StaffWriterSupportFiles } from "@/components/staff-writer-support-files";
 import { WriterChat } from "@/components/writer-chat";
 import { WriterDocuments } from "@/components/writer-documents";
 import { Badge } from "@/components/ui/badge";
@@ -124,6 +125,16 @@ export function StaffWriterOrder({
     );
   }
 
+  const supportFiles = data && (
+    <StaffWriterSupportFiles
+      key={assignment?.id ?? "no-assignment"}
+      assignmentId={assignment?.canMessage ? assignment.id : undefined}
+      files={data.supportFiles}
+      filesVisibleToWriter={data.filesVisibleToWriter}
+      onShared={refresh}
+    />
+  );
+
   return (
     <section
       id="staff-writer-messages"
@@ -224,6 +235,7 @@ export function StaffWriterOrder({
                   </Button>
                 ))}
             </div>
+            {supportFiles}
             {data.priceIncreases.length > 0 && (
               <div className="space-y-2">
                 <h4 className="text-sm font-semibold">Price increases</h4>
@@ -617,6 +629,7 @@ export function StaffWriterOrder({
           ))}
         </div>
       )}
+      {!assignment && supportFiles}
       {data && data.olderFiles.length > 0 && (
         <WriterDocuments
           files={data.olderFiles}
