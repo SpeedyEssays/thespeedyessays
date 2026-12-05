@@ -415,6 +415,7 @@ export const writerProfiles = pgTable.withRLS('writer_profiles', {
   name: text().notNull(),
   status: text().$type<WriterStatus>().notNull().default('pending'),
   tier: text().$type<WriterTier>().notNull().default('beginner'),
+  tierRevision: integer('tier_revision').notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   phone: text(),
   phoneCountry: text('phone_country'),
@@ -423,6 +424,7 @@ export const writerProfiles = pgTable.withRLS('writer_profiles', {
 }, (t) => [
   check('writer_profiles_status_valid', sql`${t.status} in ('pending','active','restricted','blocked')`),
   check('writer_profiles_tier_valid', sql`${t.tier} in ('beginner','intermediate','advanced','expert')`),
+  check('writer_profiles_tier_revision_valid', sql`${t.tierRevision} >= 0`),
 ])
 
 export const writerPresence = pgTable.withRLS('writer_presence', {
@@ -546,9 +548,11 @@ export const writerApplications = pgTable.withRLS('writer_applications', {
   orderId: integer('order_id').notNull().references(() => orders.id, { onDelete: 'cascade' }),
   writerId: text('writer_id').notNull().references(() => writerProfiles.userId),
   appliedAt: timestamp('applied_at', { withTimezone: true }).notNull().defaultNow(),
+  tierRevision: integer('tier_revision').notNull().default(0),
 }, (t) => [
   primaryKey({ columns: [t.orderId, t.writerId] }),
   index('writer_applications_writer_idx').on(t.writerId, t.appliedAt.desc()),
+  check('writer_applications_tier_revision_valid', sql`${t.tierRevision} >= 0`),
 ])
 
 export const writerAssignments = pgTable.withRLS('writer_assignments', {

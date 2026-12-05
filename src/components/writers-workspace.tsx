@@ -75,6 +75,7 @@ import {
   writerDisplayId,
   writerChannels,
   writerOrderTabLabels,
+  writerTierDetails,
   type WriterOrderTab,
 } from "@/lib/writers";
 
@@ -171,6 +172,28 @@ export function WritersWorkspace({
   }, [sessionBlocked, verificationRequired]);
   const [supportOpen, setSupportOpen] = useState(false);
   const navigate = useNavigate();
+  const writerLevel = workspace?.account.tier;
+  const tierRevision = workspace?.account.tierRevision;
+  const seenTierRevision = useRef<number | null>(null);
+  useEffect(() => {
+    if (!watchedWork || !writerLevel || tierRevision === undefined) return;
+    const previous = seenTierRevision.current;
+    seenTierRevision.current = tierRevision;
+    if (previous === null || previous === tierRevision) return;
+    toast.info(
+      `Your writer level is now ${writerTierDetails[writerLevel].label}.`,
+      {
+        description:
+          "Review updated prices and reapply for the orders you want.",
+        action: {
+          label: "Available orders",
+          onClick: () =>
+            void navigate({ to: "/writers", search: { view: "available" } }),
+        },
+      },
+    );
+  }, [navigate, tierRevision, watchedWork, writerLevel]);
+
   const seenOffers = useRef<Set<string> | null>(null);
   useEffect(() => {
     if (!watchedWork) return;
@@ -390,6 +413,7 @@ export function WritersWorkspace({
                 key={order}
                 code={order}
                 chat={chat}
+                tierRevision={workspace.account.tierRevision}
                 onChange={refresh}
                 onApplied={() => {
                   refresh();

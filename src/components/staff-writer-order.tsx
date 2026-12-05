@@ -91,6 +91,7 @@ export function StaffWriterOrder({
           ? failure.message
           : "The writer assignment couldn’t update.",
       );
+      refresh();
     } finally {
       setBusy(false);
     }
@@ -101,9 +102,9 @@ export function StaffWriterOrder({
   const selectedAccount = data?.eligibleWriters.find(
     (writer) => writer.id === selectedWriter,
   );
-  function assign(writerId: string) {
+  function assign(writerId: string, tierRevision: number) {
     void run(async () => {
-      await assignWriterOrder({ data: { code, writerId } });
+      await assignWriterOrder({ data: { code, writerId, tierRevision } });
       onDeliveryChange();
     }, "Offer sent. Waiting for the writer to confirm.");
   }
@@ -478,7 +479,8 @@ export function StaffWriterOrder({
                 className="space-y-2 rounded-lg border bg-background p-3"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  if (selectedAccount) assign(selectedAccount.id);
+                  if (selectedAccount)
+                    assign(selectedAccount.id, selectedAccount.tierRevision);
                 }}
               >
                 <label
@@ -587,7 +589,9 @@ export function StaffWriterOrder({
                             type="button"
                             size="sm"
                             disabled={busy || !eligibleIds.has(writer.writerId)}
-                            onClick={() => assign(writer.writerId)}
+                            onClick={() =>
+                              assign(writer.writerId, writer.tierRevision)
+                            }
                           >
                             {writer.status === "active"
                               ? "Offer assignment"

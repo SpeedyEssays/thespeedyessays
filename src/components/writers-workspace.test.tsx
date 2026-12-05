@@ -43,6 +43,7 @@ const initial: Awaited<ReturnType<typeof getWriterWorkspace>> = {
     writerNumber: 40021,
     status: "active",
     tier: "advanced",
+    tierRevision: 0,
   },
   work: {
     market: [
@@ -179,6 +180,7 @@ const detail = {
   ...initial.work.market[0],
   submitted: false,
   applied: false,
+  tierRevision: 0,
   brief: {
     level: "Undergraduate",
     style: "APA",
@@ -242,7 +244,7 @@ it("confirms an order application and stays on the open order in Available order
     order: "SE-48023",
   });
   expect(applyForWriterOrder).toHaveBeenCalledWith({
-    data: { code: "SE-48023" },
+    data: { code: "SE-48023", tierRevision: 0 },
   });
   vi.mocked(getWriterWorkspace).mockResolvedValue(null as never);
 });
@@ -279,6 +281,7 @@ it.each(["approved", "revision"] as const)(
     render(
       <WriterOrder
         code={detail.code}
+        tierRevision={0}
         onChange={vi.fn()}
         onApplied={vi.fn()}
         onDecline={vi.fn()}
@@ -306,5 +309,45 @@ it.each(["approved", "revision"] as const)(
         screen.getByRole("button", { name: "Submit to Support" }),
       ).toBeInTheDocument();
     }
+  },
+);
+
+it.each([
+  ["promotion", 8_690, "$86.90"],
+  ["demotion", 6_320, "$63.20"],
+] as const)(
+  "lets the writer reapply at the updated price after a %s",
+  async (_change, feeCents, price) => {
+    const user = userEvent.setup();
+    vi.mocked(getWriterWorkOrder).mockResolvedValue(detail);
+    vi.mocked(applyForWriterOrder)
+      .mockReset()
+      .mockResolvedValue({ applied: true });
+    const order = {
+      code: detail.code,
+      onChange: vi.fn(),
+      onApplied: vi.fn(),
+      onDecline: vi.fn(),
+    };
+    const { rerender } = render(<WriterOrder {...order} tierRevision={0} />);
+    await user.click(await screen.findByRole("button", { name: "Apply" }));
+    expect(
+      await screen.findByRole("button", { name: "Applied!" }),
+    ).toBeDisabled();
+    expect(applyForWriterOrder).toHaveBeenLastCalledWith({
+      data: { code: detail.code, tierRevision: 0 },
+    });
+
+    vi.mocked(getWriterWorkOrder).mockResolvedValue({
+      ...detail,
+      feeCents,
+      tierRevision: 1,
+    });
+    rerender(<WriterOrder {...order} tierRevision={1} />);
+    expect(await screen.findByText(price)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    expect(applyForWriterOrder).toHaveBeenLastCalledWith({
+      data: { code: detail.code, tierRevision: 1 },
+    });
   },
 );

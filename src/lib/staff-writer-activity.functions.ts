@@ -110,6 +110,7 @@ export const listStaffWriterActivity = createServerFn({ method: "GET" })
         from ${writerApplications} application
         join ${writerProfiles} applicant on applicant.user_id = application.writer_id
         where assignment.id is null and ${open} and application.order_id = orders.id and applicant.status = 'active'
+          and application.tier_revision = applicant.tier_revision
       ) applicants
       where ${orderId === null ? sql`(assignment.id is not null or ${open})` : sql`orders.id = ${orderId}`}
         and ${matching}

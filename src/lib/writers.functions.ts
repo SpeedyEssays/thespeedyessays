@@ -122,6 +122,7 @@ export const getWriterWorkspace = createServerFn({ method: "GET" })
       writerNumber: profile?.writerNumber ?? null,
       status: profile?.status ?? ("pending" as const),
       tier: profile?.tier ?? ("beginner" as const),
+      tierRevision: profile?.tierRevision ?? 0,
     };
     if (account.status !== "active") return { account, work: null };
 
@@ -148,6 +149,7 @@ export const getWriterWorkspace = createServerFn({ method: "GET" })
           and(
             eq(orders.id, writerApplications.orderId),
             eq(writerApplications.writerId, writerId),
+            eq(writerApplications.tierRevision, account.tierRevision),
           ),
         )
         .where(marketOrderFilter(db))
@@ -288,6 +290,7 @@ export const getWriterWorkOrder = createServerFn({ method: "GET" })
             and(
               eq(writerApplications.orderId, order.id),
               eq(writerApplications.writerId, context.user.id),
+              eq(writerApplications.tierRevision, profile.tierRevision),
             ),
           ),
         assignment && filesVisible ? writerDocuments(db, assignment.id) : [],
@@ -315,6 +318,7 @@ export const getWriterWorkOrder = createServerFn({ method: "GET" })
         submitted,
       ),
       applied: applied.length > 0,
+      tierRevision: profile.tierRevision,
       submitted,
       brief: {
         level: order.level,
@@ -345,11 +349,17 @@ export const getWriterWorkOrder = createServerFn({ method: "GET" })
 
 export const applyForWriterOrder = createServerFn({ method: "POST" })
   .middleware([requireWriter])
-  .validator(orderInput)
+  .validator(
+    orderInput.extend({ tierRevision: z.number().int().nonnegative() }),
+  )
   .handler(({ data, context }) =>
     getDb().transaction(async (tx) => {
       const order = await readOrderByCode(tx, data.code, true);
-      await ensureActiveWriter(tx, context.user.id, true);
+      const profile = await ensureActiveWriter(tx, context.user.id, true);
+      if (data.tierRevision !== profile.tierRevision)
+        throw new Error(
+          "Your writer level changed. Review the updated price and apply again.",
+        );
       if (
         !writableWriterOrder(order.status) ||
         (await findLiveAssignment(tx, order.id))
@@ -357,15 +367,31 @@ export const applyForWriterOrder = createServerFn({ method: "POST" })
         throw new Error("This order is no longer open for applications.");
       await tx
         .insert(writerApplications)
-        .values({ orderId: order.id, writerId: context.user.id })
-        .onConflictDoNothing();
+        .values({
+          orderId: order.id,
+          writerId: context.user.id,
+          tierRevision: profile.tierRevision,
+        })
+        .onConflictDoUpdate({
+          target: [writerApplications.orderId, writerApplications.writerId],
+          set: {
+            tierRevision: profile.tierRevision,
+            appliedAt: sql`clock_timestamp()`,
+          },
+          setWhere: ne(writerApplications.tierRevision, profile.tierRevision),
+        });
       return { applied: true };
     }),
   );
 
 export const assignWriterOrder = createServerFn({ method: "POST" })
   .middleware([requireAdmin])
-  .validator(orderInput.extend({ writerId: z.uuid() }))
+  .validator(
+    orderInput.extend({
+      writerId: z.uuid(),
+      tierRevision: z.number().int().nonnegative(),
+    }),
+  )
   .handler(({ data, context }) =>
     getDb().transaction(async (tx) => {
       const order = await readOrderByCode(tx, data.code, true);
@@ -378,6 +404,10 @@ export const assignWriterOrder = createServerFn({ method: "POST" })
       if (!writableWriterOrder(order.status))
         throw new Error("This order is closed to writer assignments.");
       const profile = await ensureActiveWriter(tx, data.writerId, true);
+      if (data.tierRevision !== profile.tierRevision)
+        throw new Error(
+          "This writer’s level changed. Check the updated price before sending an offer.",
+        );
       const [writer] = await activeWriterAccounts(tx, data.writerId);
       if (!writer) throw new Error("Choose an approved writer account.");
       const [assignment] = await tx
@@ -430,7 +460,7 @@ export const respondToWriterOffer = createServerFn({ method: "POST" })
       if (data.decision === "accepted" && !writableWriterOrder(order.status))
         throw new Error("This order is closed to writer assignments.");
 
-      await tx
+      const [answered] = await tx
         .update(writerAssignments)
         .set(
           data.decision === "rejected"
@@ -445,7 +475,16 @@ export const respondToWriterOffer = createServerFn({ method: "POST" })
                 decidedAt: now,
               },
         )
-        .where(eq(writerAssignments.id, assignment.id));
+        .where(
+          and(
+            eq(writerAssignments.id, assignment.id),
+            eq(writerAssignments.decision, "offered"),
+            isNull(writerAssignments.releasedAt),
+          ),
+        )
+        .returning();
+      if (!answered)
+        throw new Error("This offer has already been answered or withdrawn.");
       if (
         data.decision === "accepted" &&
         (order.status === "paid" || order.status === "writer-assigned")
@@ -1070,13 +1109,19 @@ export const getStaffWriterOrder = createServerFn({ method: "GET" })
             name: writerProfiles.name,
             status: writerProfiles.status,
             tier: writerProfiles.tier,
+            tierRevision: writerProfiles.tierRevision,
           })
           .from(writerApplications)
           .innerJoin(
             writerProfiles,
             eq(writerProfiles.userId, writerApplications.writerId),
           )
-          .where(eq(writerApplications.orderId, order.id))
+          .where(
+            and(
+              eq(writerApplications.orderId, order.id),
+              eq(writerApplications.tierRevision, writerProfiles.tierRevision),
+            ),
+          )
           .orderBy(desc(writerApplications.appliedAt)),
         findLiveAssignment(db, order.id),
         db
@@ -1219,8 +1264,9 @@ async function activeWriterAccounts(db: WriterDb, writerId?: string) {
     name: string;
     email: string;
     tier: WriterTier;
+    tierRevision: number;
   }>(sql`
-    select w.user_id as id, w.name, a.email, w.tier
+    select w.user_id as id, w.name, a.email, w.tier, w.tier_revision as "tierRevision"
     from public.writer_profiles w join auth.users a on a.id::text = w.user_id
     where w.status = 'active' and a.deleted_at is null
       and a.email_confirmed_at is not null and a.raw_app_meta_data->'roles' ? 'writer'

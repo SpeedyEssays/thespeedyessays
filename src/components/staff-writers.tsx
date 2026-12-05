@@ -1016,7 +1016,12 @@ function WriterLevelDialog({
     setProblem("");
     try {
       const result = await changeStaffWriterTier({
-        data: { writerId: writer.id, currentTier: writer.tier, tier },
+        data: {
+          writerId: writer.id,
+          currentTier: writer.tier,
+          currentTierRevision: writer.tierRevision,
+          tier,
+        },
       });
       toast.success(
         `${writer.name} is now at ${writerTierDetails[result.tier].label} level.`,
@@ -1049,8 +1054,9 @@ function WriterLevelDialog({
           </DialogTitle>
           <DialogDescription>
             Current level {writerTierDetails[writer.tier].label} (
-            {writerTierDetails[writer.tier].sharePercent}%). The new rate
-            applies to future assignment offers.
+            {writerTierDetails[writer.tier].sharePercent}%). Pending
+            applications and unconfirmed offers return to Available orders at
+            the new rate. Confirmed assignments keep their agreed price.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={save} className="space-y-4">

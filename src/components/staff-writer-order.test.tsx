@@ -27,6 +27,7 @@ it("shows applicant workloads together and the selected writer's workload before
     name: "Sample Applicant",
     status: "active",
     tier: "intermediate",
+    tierRevision: 1,
     offerCents: 2_250,
     workload: { inProgress: 2, onRevision: 0 },
   };
@@ -35,6 +36,7 @@ it("shows applicant workloads together and the selected writer's workload before
     name: "Second Applicant",
     status: "active",
     tier: "beginner",
+    tierRevision: 0,
     offerCents: 2_000,
     workload: { inProgress: 0, onRevision: 1 },
   };
@@ -43,6 +45,7 @@ it("shows applicant workloads together and the selected writer's workload before
     name: "Direct Writer",
     email: "writer@example.test",
     tier: "expert",
+    tierRevision: 3,
     offerCents: 2_750,
     workload: { inProgress: 3, onRevision: 1 },
   };
@@ -106,7 +109,7 @@ it("shows applicant workloads together and the selected writer's workload before
   expect(actions.assignWriterOrder).not.toHaveBeenCalled();
   await user.click(offer);
   expect(actions.assignWriterOrder).toHaveBeenCalledWith({
-    data: { code: "SE-48012", writerId: directWriter.id },
+    data: { code: "SE-48012", writerId: directWriter.id, tierRevision: 3 },
   });
   expect(offerSaved).toHaveBeenCalledOnce();
 });

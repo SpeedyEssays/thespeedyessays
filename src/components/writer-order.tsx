@@ -58,12 +58,14 @@ type WorkOrder = Awaited<ReturnType<typeof getWriterWorkOrder>>;
 export function WriterOrder({
   code,
   chat,
+  tierRevision,
   onChange,
   onApplied,
   onDecline,
 }: {
   code: string;
   chat?: WriterChannel;
+  tierRevision: number;
   onChange: () => void;
   onApplied: () => void;
   onDecline: () => void;
@@ -76,10 +78,19 @@ export function WriterOrder({
   const now = useLiveOrderClock();
   const [applying, setApplying] = useState(false);
   const [problem, setProblem] = useState("");
-  const [applied, setApplied] = useState(false);
-  const hasApplied = applied || data?.applied;
+  const [appliedRevision, setAppliedRevision] = useState<number | null>(null);
+  const hasApplied =
+    data !== null && (data.applied || appliedRevision === data.tierRevision);
+  const quoteRefreshing = data !== null && data.tierRevision < tierRevision;
+  const previousTierRevision = useRef(tierRevision);
   const messagePanel = useRef<HTMLElement>(null);
   const assignmentKey = data?.assignmentId;
+
+  useEffect(() => {
+    if (previousTierRevision.current === tierRevision) return;
+    previousTierRevision.current = tierRevision;
+    refresh();
+  }, [tierRevision, refresh]);
 
   useEffect(() => {
     if (chat && assignmentKey)
@@ -92,11 +103,14 @@ export function WriterOrder({
   }
 
   async function apply() {
+    if (!data) return;
     setApplying(true);
     setProblem("");
     try {
-      await applyForWriterOrder({ data: { code } });
-      setApplied(true);
+      await applyForWriterOrder({
+        data: { code, tierRevision: data.tierRevision },
+      });
+      setAppliedRevision(data.tierRevision);
       refresh();
       onApplied();
     } catch (failure) {
@@ -105,6 +119,7 @@ export function WriterOrder({
           ? failure.message
           : "The application could not be sent.",
       );
+      changed();
     } finally {
       setApplying(false);
     }
@@ -407,7 +422,7 @@ export function WriterOrder({
             )}
             <Button
               type="button"
-              disabled={applying || hasApplied}
+              disabled={applying || quoteRefreshing || hasApplied}
               onClick={() => void apply()}
               className={
                 hasApplied
@@ -416,7 +431,13 @@ export function WriterOrder({
               }
             >
               {hasApplied && <Check aria-hidden="true" />}
-              {applying ? "Applying…" : hasApplied ? "Applied!" : "Apply"}
+              {applying
+                ? "Applying…"
+                : quoteRefreshing
+                  ? "Updating price…"
+                  : hasApplied
+                    ? "Applied!"
+                    : "Apply"}
             </Button>
           </section>
         )}

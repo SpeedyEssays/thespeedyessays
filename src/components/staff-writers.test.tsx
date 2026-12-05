@@ -34,14 +34,17 @@ it("shows Support lower levels and offers Staff Managers both directions", async
     email: "writer@example.test",
     status: "active",
     tier: "advanced",
+    tierRevision: 0,
     verified: true,
     assessment: "approved",
     submitted: true,
   };
   actions.listStaffWriters.mockResolvedValue([writer]);
   actions.changeStaffWriterTier.mockImplementation(
-    async ({ data: { tier } }) => {
-      actions.listStaffWriters.mockResolvedValue([{ ...writer, tier }]);
+    async ({ data: { tier, currentTierRevision } }) => {
+      actions.listStaffWriters.mockResolvedValue([
+        { ...writer, tier, tierRevision: currentTierRevision + 1 },
+      ]);
       return { tier };
     },
   );
@@ -82,6 +85,7 @@ it("shows Support lower levels and offers Staff Managers both directions", async
     data: {
       writerId: writer.id,
       currentTier: "advanced",
+      currentTierRevision: 0,
       tier: "intermediate",
     },
   });
@@ -112,7 +116,12 @@ it("shows Support lower levels and offers Staff Managers both directions", async
     await screen.findByText("Expert", { selector: "span" }),
   ).toBeInTheDocument();
   expect(actions.changeStaffWriterTier).toHaveBeenLastCalledWith({
-    data: { writerId: writer.id, currentTier: "intermediate", tier: "expert" },
+    data: {
+      writerId: writer.id,
+      currentTier: "intermediate",
+      currentTierRevision: 1,
+      tier: "expert",
+    },
   });
 });
 

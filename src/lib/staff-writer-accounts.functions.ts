@@ -52,6 +52,7 @@ export const listStaffWriters = createServerFn({ method: "GET" })
       email: string;
       status: WriterStatus;
       tier: WriterTier;
+      tierRevision: number;
       verified: boolean;
       online: boolean;
       verificationStatus: WriterVerificationStatus | null;
@@ -69,6 +70,7 @@ export const listStaffWriters = createServerFn({ method: "GET" })
       decisionEmailFailure: string | null;
     }>(sql`
       select w.user_id as id, w.name, w.phone, w.writer_number as "writerNumber", a.email, w.status, w.tier,
+        w.tier_revision as "tierRevision",
         a.email_confirmed_at is not null as verified, v.status as "verificationStatus",
         coalesce(p.last_seen_at >= now() - interval '90 seconds', false)
           and w.status <> 'blocked' and a.email_confirmed_at is not null
@@ -207,6 +209,7 @@ export const changeStaffWriterTier = createServerFn({ method: "POST" })
       .object({
         writerId: z.uuid(),
         currentTier: z.enum(writerTiers),
+        currentTierRevision: z.number().int().nonnegative(),
         tier: z.enum(writerTiers),
       })
       .refine(({ currentTier, tier }) => currentTier !== tier, {
@@ -230,6 +233,7 @@ export const changeStaffWriterTier = createServerFn({ method: "POST" })
         and(
           eq(writerProfiles.userId, data.writerId),
           eq(writerProfiles.tier, data.currentTier),
+          eq(writerProfiles.tierRevision, data.currentTierRevision),
           sql`exists (
             select 1 from auth.users a where a.id = ${data.writerId}::uuid
               and a.deleted_at is null and a.raw_app_meta_data->'roles' ? 'writer'
