@@ -50,7 +50,8 @@ import {
   writerChannels,
   writerFeeCents,
   writerFileKinds,
-  writerRating30,
+  writerOfferDecisions30,
+  writerRating,
   writerRejectionReasons,
 } from "./writers";
 import {
@@ -212,6 +213,7 @@ export const getWriterWorkspace = createServerFn({ method: "GET" })
       const list = appliedAt ? applied : market;
       list.push(writerOrderSummary(order, now));
     }
+    const ratings = feedback.map((item) => item.rating);
     return {
       account,
       work: {
@@ -231,7 +233,12 @@ export const getWriterWorkspace = createServerFn({ method: "GET" })
           code: orderCode(orderId),
           at: at.toISOString(),
         })),
-        rating30: writerRating30(feedback.map((item) => item.rating)),
+        rating15: writerRating(ratings, 15),
+        rating30: writerRating(ratings, 30),
+        offerDecisions30: writerOfferDecisions30(
+          jobs.map(({ assignment }) => assignment),
+          now,
+        ),
         announcements: announcements.map(({ at, ...item }) => ({
           ...item,
           at: at.toISOString(),

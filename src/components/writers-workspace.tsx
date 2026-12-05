@@ -1,7 +1,11 @@
 import {
+  lazy,
+  Suspense,
+  type ComponentProps,
   type ReactNode,
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
 } from "react";
@@ -9,7 +13,9 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
   ArrowUpRight,
+  BookOpenText,
   BriefcaseBusiness,
+  ChevronDown,
   ChevronRight,
   CircleUserRound,
   ClipboardList,
@@ -45,6 +51,7 @@ import { WriterOrder } from "@/components/writer-order";
 import { WriterProfile } from "@/components/writer-settings";
 import { WriterFinancialOverview } from "@/components/writer-financial-overview";
 import { WriterLegal } from "@/components/writer-legal";
+import { WriterDashboardBar } from "@/components/writer-dashboard-bar";
 import { WriterSupportWidget } from "@/components/writer-support";
 import { formatDeadlineDistance } from "@/lib/order-deadline";
 import {
@@ -52,6 +59,11 @@ import {
   writerVerificationRequired,
 } from "@/lib/portal-access";
 import { handlePortalSessionError } from "@/lib/portal-toasts";
+import {
+  defaultWriterGuideTopic,
+  writerGuideTopicIds,
+  writerGuideTopics,
+} from "@/lib/writer-guide-topics";
 import { writersWaveDeployment } from "@/lib/supabase-config";
 import {
   assignmentTypeLabel,
@@ -78,6 +90,7 @@ import {
 import { WriterBrand, WriterCopyright } from "../../writerswave/brand";
 import "../../writerswave/design.css";
 
+const WriterGuide = lazy(() => import("@/components/writer-guide"));
 const views = [
   "available",
   "in-progress",
@@ -88,6 +101,7 @@ const views = [
   "feedback",
   "earnings",
   "accounts",
+  "guide",
   "profile",
   "legal",
 ] as const;
@@ -100,6 +114,7 @@ export const writerWorkspaceSearch = z.object({
   stage: z.enum(stages).optional().catch(undefined),
   order: z.string().max(20).optional().catch(undefined),
   chat: z.enum(writerChannels).optional().catch(undefined),
+  guide: z.enum(writerGuideTopicIds).optional().catch(undefined),
 });
 
 type Workspace = Awaited<ReturnType<typeof getWriterWorkspace>>;
@@ -116,6 +131,7 @@ const navigation = [
   { view: "announcements", label: "Announcements", Icon: Megaphone },
   { view: "feedback", label: "Feedback", Icon: Star },
   { view: "earnings", label: "Financial overview", Icon: Wallet },
+  { view: "guide", label: "Writing Guide", Icon: BookOpenText },
   { view: "legal", label: "Legal", Icon: Scale },
   { view: "profile", label: "Profile", Icon: CircleUserRound },
 ] as const;
@@ -136,6 +152,7 @@ export function WritersWorkspace({
     stage: requestedStage = "applied",
     order,
     chat,
+    guide = defaultWriterGuideTopic,
   } = search;
   const view =
     requestedView === "assignments" && requestedStage === "active"
@@ -175,6 +192,9 @@ export function WritersWorkspace({
       handlePortalSessionError(new Error(writerVerificationRequired));
   }, [sessionBlocked, verificationRequired]);
   const [supportOpen, setSupportOpen] = useState(false);
+  const [guideMenuOpen, setGuideMenuOpen] = useState<boolean | null>(null);
+  const guideMenuId = useId();
+  const guideExpanded = guideMenuOpen ?? activeView === "guide";
   const navigate = useNavigate();
   const seenOffers = useRef<Set<string> | null>(null);
   useEffect(() => {
@@ -330,7 +350,6 @@ export function WritersWorkspace({
   const inReview = work.assigned.filter(
     (item) => item.stage === "review",
   ).length;
-  const openAssignments = inProgress.length + revisions.length + inReview;
   const stageRows =
     stage === "applied"
       ? work.applied
@@ -351,62 +370,120 @@ export function WritersWorkspace({
 
   return (
     <WriterShell
-      signedIn
-      name={workspace.account.name}
-      writerNumber={workspace.account.writerNumber}
+      dashboard={{
+        name: workspace.account.name,
+        writerNumber: workspace.account.writerNumber,
+        status: workspace.account.status,
+        balanceCents: work.balanceCents,
+        rating: work.rating15.average,
+        decisions: work.offerDecisions30,
+      }}
     >
-      <div className="grid items-start gap-5 lg:grid-cols-[15rem_minmax(0,1fr)]">
-        <aside className="min-w-0 space-y-3 lg:sticky lg:top-5">
-          <nav
-            aria-label="Writer workspace"
-            className="flex gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-sm lg:flex-col lg:overflow-visible"
-          >
-            {navigation.map(({ view: destination, label, Icon }) => (
-              <Link
-                to="/writers"
-                search={{ view: destination }}
-                key={destination}
-                aria-current={activeView === destination ? "page" : undefined}
-                aria-label={
-                  destination === "messages" && counts.messages
-                    ? "Messages, " + counts.messages + " notifications"
-                    : undefined
-                }
-                className={cn(
-                  "inline-flex min-h-10 shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-indigo-600 lg:min-h-11",
-                  activeView === destination
-                    ? "bg-indigo-100 text-indigo-950"
-                    : "text-slate-700 hover:bg-slate-100 hover:text-slate-950",
-                )}
-              >
-                <Icon className="size-4 shrink-0" aria-hidden="true" />
-                <span className="flex-1">{label}</span>
-                {!!counts[destination] && (
-                  <span
-                    className={cn(
-                      "rounded-full px-1.5 text-xs font-bold tabular-nums",
-                      destination === "messages"
-                        ? "bg-indigo-700 text-white"
-                        : "bg-slate-100 text-slate-800",
+      <div className="ww-dashboard-grid">
+        <aside className="ww-dashboard-sidebar">
+          <div className="ww-dashboard-navigation">
+            <nav aria-label="Writer workspace" className="ww-dashboard-nav">
+              {navigation.map(({ view: destination, label, Icon }) => {
+                const isGuide = destination === "guide";
+                const count = counts[destination];
+                return (
+                  <div className="ww-nav-item" key={destination}>
+                    <div className="ww-nav-row">
+                      <Link
+                        to="/writers"
+                        search={
+                          isGuide
+                            ? { view: destination, guide }
+                            : { view: destination }
+                        }
+                        aria-current={
+                          activeView === destination ? "page" : undefined
+                        }
+                        aria-label={
+                          destination === "messages" && count
+                            ? `Messages, ${count} notifications`
+                            : undefined
+                        }
+                        className="ww-nav-link"
+                        onClick={
+                          isGuide ? () => setGuideMenuOpen(true) : undefined
+                        }
+                      >
+                        <Icon className="size-4 shrink-0" aria-hidden="true" />
+                        <span className="flex-1">{label}</span>
+                        {count !== undefined && (
+                          <span
+                            className={cn(
+                              "ww-nav-count",
+                              count > 0 && "ww-nav-count-active",
+                            )}
+                          >
+                            {count}
+                          </span>
+                        )}
+                      </Link>
+                      {isGuide && (
+                        <button
+                          type="button"
+                          className="ww-guide-toggle"
+                          aria-expanded={guideExpanded}
+                          aria-controls={guideMenuId}
+                          aria-label={
+                            guideExpanded
+                              ? "Collapse Writing Guide topics"
+                              : "Expand Writing Guide topics"
+                          }
+                          onClick={() => setGuideMenuOpen(!guideExpanded)}
+                        >
+                          <ChevronDown
+                            className={cn(
+                              "size-3.5",
+                              guideExpanded && "rotate-180",
+                            )}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      )}
+                    </div>
+                    {isGuide && (
+                      <ul
+                        id={guideMenuId}
+                        className="ww-guide-topic-menu"
+                        hidden={!guideExpanded}
+                      >
+                        {writerGuideTopicIds.map((topic) => (
+                          <li key={topic}>
+                            <Link
+                              to="/writers"
+                              search={{ view: "guide", guide: topic }}
+                              aria-current={
+                                activeView === "guide" && guide === topic
+                                  ? "page"
+                                  : undefined
+                              }
+                            >
+                              {writerGuideTopics[topic]}
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
                     )}
-                  >
-                    {counts[destination]}
-                  </span>
-                )}
-              </Link>
-            ))}
-          </nav>
-          <button
-            type="button"
-            className="hidden w-full items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-sm font-semibold text-indigo-900 hover:bg-indigo-50 lg:flex"
-            onClick={() => setSupportOpen(true)}
-          >
-            <Headphones className="size-4" aria-hidden="true" />
-            Writer Support
-            <ChevronRight className="ml-auto size-4" aria-hidden="true" />
-          </button>
+                  </div>
+                );
+              })}
+            </nav>
+            <button
+              type="button"
+              className="ww-dashboard-support"
+              onClick={() => setSupportOpen(true)}
+            >
+              <Headphones className="size-4" aria-hidden="true" />
+              Writer Support
+              <ChevronRight className="ml-auto size-4" aria-hidden="true" />
+            </button>
+          </div>
         </aside>
-        <div className="min-w-0 space-y-5">
+        <div className="ww-dashboard-content">
           {error && (
             <p
               role="status"
@@ -450,43 +527,13 @@ export function WritersWorkspace({
           ) : (
             <>
               {view === "available" && (
-                <>
-                  <section className="ww-cover rounded-2xl px-5 py-5 text-white sm:px-6 sm:py-6">
-                    <h1 className="ww-workspace-title wrap-anywhere text-3xl font-semibold sm:text-4xl">
-                      Welcome, {workspace.account.name}
-                    </h1>
-                  </section>
-                  <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-                    <Metric
-                      label="Available orders"
-                      value={work.market.length}
-                    />
-                    <Metric
-                      label="Active assignments"
-                      value={openAssignments}
-                    />
-                    <Metric
-                      label="Available balance"
-                      value={formatUSD(work.balanceCents / 100)}
-                      positive
-                    />
-                    <Metric
-                      label="Rating 30"
-                      value={
-                        work.rating30.average === null
-                          ? "—"
-                          : work.rating30.average.toFixed(1) + " / 5"
-                      }
-                    />
-                  </div>
-                  <OrderList
-                    title="Available orders"
-                    rows={work.market}
-                    view={view}
-                    onRefresh={refresh}
-                    refreshing={refreshing}
-                  />
-                </>
+                <OrderList
+                  title="Available orders"
+                  rows={work.market}
+                  view={view}
+                  onRefresh={refresh}
+                  refreshing={refreshing}
+                />
               )}
               {view === "in-progress" && (
                 <OrderList
@@ -586,6 +633,13 @@ export function WritersWorkspace({
               )}
               {view === "profile" && (
                 <WriterProfile account={workspace.account} onChange={refresh} />
+              )}
+              {view === "guide" && (
+                <Suspense
+                  fallback={<p role="status">Loading the Writing Guide…</p>}
+                >
+                  <WriterGuide topic={guide} />
+                </Suspense>
               )}
               {view === "legal" && (
                 <WriterLegal onSupport={() => setSupportOpen(true)} />
@@ -935,74 +989,55 @@ function WriterFeedback({
 
 function WriterShell({
   children,
+  dashboard,
   name,
   signedIn,
   writerNumber,
 }: {
   children: ReactNode;
+  dashboard?: ComponentProps<typeof WriterDashboardBar>;
   name?: string;
   signedIn?: boolean;
   writerNumber?: number | null;
 }) {
   return (
-    <div className="ww-workspace">
+    <div className={cn("ww-workspace", dashboard && "ww-dashboard")}>
       <header>
-        <div className="mx-auto flex min-h-20 max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-4 sm:px-7">
-          <WriterBrand href="/writers" />
-          {signedIn && (
-            <div className="flex items-center gap-3 text-sm">
-              {name && (
-                <div className="text-right text-slate-100">
-                  <p className="max-w-28 truncate font-medium sm:max-w-48">
-                    {name}
-                  </p>
-                  {writerNumber != null && (
-                    <p className="text-xs text-slate-300">
-                      Writer ID: {writerDisplayId(writerNumber)}
+        {dashboard ? (
+          <WriterDashboardBar {...dashboard} />
+        ) : (
+          <div className="mx-auto flex min-h-20 max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-4 sm:px-7">
+            <WriterBrand href="/writers" />
+            {signedIn && (
+              <div className="flex items-center gap-3 text-sm">
+                {name && (
+                  <div className="text-right text-slate-100">
+                    <p className="max-w-28 truncate font-medium sm:max-w-48">
+                      {name}
                     </p>
-                  )}
-                </div>
-              )}
-              <SignOut />
-            </div>
-          )}
-        </div>
+                    {writerNumber != null && (
+                      <p className="text-xs text-slate-300">
+                        Writer ID: {writerDisplayId(writerNumber)}
+                      </p>
+                    )}
+                  </div>
+                )}
+                <SignOut />
+              </div>
+            )}
+          </div>
+        )}
       </header>
-      <main className="mx-auto max-w-[88rem] px-4 pt-5 pb-20 sm:px-7 sm:pt-7">
+      <main
+        className={
+          dashboard
+            ? "ww-dashboard-main"
+            : "mx-auto max-w-[88rem] px-4 pt-5 pb-20 sm:px-7 sm:pt-7"
+        }
+      >
         {children}
       </main>
       <WriterCopyright />
-    </div>
-  );
-}
-
-function Metric({
-  label,
-  value,
-  positive = false,
-}: {
-  label: string;
-  value: string | number;
-  positive?: boolean;
-}) {
-  return (
-    <div
-      className={cn(
-        "min-w-0 rounded-2xl border px-4 py-3 shadow-sm",
-        positive
-          ? "border-emerald-200 bg-emerald-50"
-          : "border-slate-200 bg-white",
-      )}
-    >
-      <p className="text-sm font-medium text-slate-600">{label}</p>
-      <p
-        className={cn(
-          "mt-1 text-xl font-bold tracking-tight tabular-nums sm:text-2xl",
-          positive && "text-emerald-900",
-        )}
-      >
-        {value}
-      </p>
     </div>
   );
 }
@@ -1039,10 +1074,10 @@ function OrderList({
   const displayed = filtered.slice(current * size, (current + 1) * size);
 
   return (
-    <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+    <section className="ww-order-list">
+      <div className="ww-order-list-tools">
         <div>
-          <h1 className="font-sans text-2xl font-bold tracking-tight">
+          <h1 className="font-sans text-[1.4rem] font-bold tracking-tight">
             {title}
           </h1>
           <p className="mt-1 text-sm text-slate-500">
@@ -1099,9 +1134,9 @@ function OrderList({
           </div>
         </div>
       </div>
-      <div className="overflow-hidden rounded-xl border border-slate-200">
-        <Table>
-          <TableHeader className="bg-slate-50">
+      <div className="ww-order-grid">
+        <Table aria-label={title} containerProps={{ tabIndex: 0 }}>
+          <TableHeader>
             <TableRow>
               <TableHead>Order</TableHead>
               <TableHead>Topic</TableHead>
@@ -1141,14 +1176,16 @@ function OrderList({
                   <p className="break-words font-medium">
                     {row.topic || assignmentTypeLabel(row.type)}
                   </p>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    {row.subject} ·{" "}
-                    {formatOrderLength(
-                      row.pages,
-                      row.wordCount,
-                      row.slideCount,
-                    )}
-                  </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">
+                    <span className="ww-order-subject">{row.subject}</span>
+                    <span>
+                      {formatOrderLength(
+                        row.pages,
+                        row.wordCount,
+                        row.slideCount,
+                      )}
+                    </span>
+                  </div>
                 </TableCell>
                 <TableCell className="font-semibold tabular-nums">
                   {formatUSD(row.feeCents / 100)}
@@ -1172,7 +1209,7 @@ function OrderList({
         </Table>
       </div>
       {filtered.length > size && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-3 text-sm text-slate-600">
           <p>
             Showing {current * size + 1}–
             {Math.min(filtered.length, (current + 1) * size)} of{" "}
