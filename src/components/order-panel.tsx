@@ -388,14 +388,9 @@ export function OrderPanel({
           </div>
         </div>
         {staff && (
-          <div className="mt-4">
+          <div className="mt-4 space-y-3">
             {details}
-            {order.instructions && (
-              <div className="mt-3">
-                <h3 className="mb-1 text-base font-semibold">Instructions</h3>
-                <p className="whitespace-pre-wrap break-words text-sm">{order.instructions}</p>
-              </div>
-            )}
+            {order.instructions && <OrderInstructions instructions={order.instructions} />}
           </div>
         )}
       </div>

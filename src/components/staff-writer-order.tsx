@@ -8,6 +8,14 @@ import { WriterChat } from "@/components/writer-chat";
 import { WriterDocuments } from "@/components/writer-documents";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { stageReviewedWriterFile } from "@/lib/files.functions";
 import { formatUSD } from "@/lib/pricing";
@@ -85,6 +93,9 @@ export function StaffWriterOrder({
 
   const assignment = data?.assigned;
   const eligibleIds = new Set(data?.eligibleWriters.map((writer) => writer.id));
+  const selectedAccount = data?.eligibleWriters.find(
+    (writer) => writer.id === selectedWriter,
+  );
   function assign(writerId: string) {
     void run(async () => {
       await assignWriterOrder({ data: { code, writerId } });
@@ -456,7 +467,7 @@ export function StaffWriterOrder({
                 className="space-y-2 rounded-lg border bg-background p-3"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  if (eligibleIds.has(selectedWriter)) assign(selectedWriter);
+                  if (selectedAccount) assign(selectedAccount.id);
                 }}
               >
                 <label
@@ -469,9 +480,7 @@ export function StaffWriterOrder({
                   <select
                     id="assign-writer-account"
                     className="min-h-9 min-w-0 flex-1 rounded-md border bg-card px-3 text-sm"
-                    value={
-                      eligibleIds.has(selectedWriter) ? selectedWriter : ""
-                    }
+                    value={selectedAccount?.id ?? ""}
                     onChange={(event) => setSelectedWriter(event.target.value)}
                   >
                     <option value="">Choose a writer</option>
@@ -484,11 +493,21 @@ export function StaffWriterOrder({
                   <Button
                     size="sm"
                     type="submit"
-                    disabled={busy || !eligibleIds.has(selectedWriter)}
+                    disabled={busy || !selectedAccount}
                   >
                     Offer assignment
                   </Button>
                 </div>
+                {selectedAccount && (
+                  <div role="status" className="flex flex-wrap gap-2">
+                    <Badge variant="secondary">
+                      {selectedAccount.workload.inProgress} in progress
+                    </Badge>
+                    <Badge variant="outline">
+                      {selectedAccount.workload.onRevision} on revision
+                    </Badge>
+                  </div>
+                )}
               </form>
             )}
             <h4 className="text-sm font-semibold">Applicants</h4>
@@ -497,26 +516,68 @@ export function StaffWriterOrder({
                 No applications yet.
               </p>
             )}
-            {data.applications.map((writer) => (
-              <div
-                key={writer.writerId}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
-              >
-                <p className="font-medium">{writer.name}</p>
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={busy || !eligibleIds.has(writer.writerId)}
-                  onClick={() => assign(writer.writerId)}
+            {data.applications.length > 0 && (
+              <div className="overflow-hidden rounded-lg border">
+                <Table
+                  aria-label="Applicant workloads"
+                  className="min-w-[24rem]"
+                  containerProps={{
+                    role: "region",
+                    "aria-label": "Applicant workloads",
+                    tabIndex: 0,
+                  }}
                 >
-                  {writer.status === "active"
-                    ? "Offer assignment"
-                    : writer.status === "blocked"
-                      ? "Account blocked"
-                      : "Awaiting approval"}
-                </Button>
+                  <TableHeader className="bg-muted/45">
+                    <TableRow>
+                      <TableHead scope="col" className="pl-3">
+                        Writer
+                      </TableHead>
+                      <TableHead scope="col" className="text-center">
+                        In progress
+                      </TableHead>
+                      <TableHead scope="col" className="text-center">
+                        On revision
+                      </TableHead>
+                      <TableHead scope="col" className="pr-3 text-right">
+                        Action
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {data.applications.map((writer) => (
+                      <TableRow key={writer.writerId}>
+                        <th
+                          scope="row"
+                          className="wrap-anywhere py-2 pr-2 pl-3 text-left font-medium whitespace-normal"
+                        >
+                          {writer.name}
+                        </th>
+                        <TableCell className="text-center tabular-nums">
+                          {writer.workload.inProgress}
+                        </TableCell>
+                        <TableCell className="text-center tabular-nums">
+                          {writer.workload.onRevision}
+                        </TableCell>
+                        <TableCell className="pr-3 text-right">
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={busy || !eligibleIds.has(writer.writerId)}
+                            onClick={() => assign(writer.writerId)}
+                          >
+                            {writer.status === "active"
+                              ? "Offer assignment"
+                              : writer.status === "blocked"
+                                ? "Account blocked"
+                                : "Awaiting approval"}
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
               </div>
-            ))}
+            )}
           </>
         ))}
       {data && <StaffWriterAdjustments key={code} code={code} />}

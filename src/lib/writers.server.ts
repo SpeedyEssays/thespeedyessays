@@ -155,6 +155,43 @@ export function marketOrderFilter(db: WriterDb) {
   );
 }
 
+export function writerFinalSubmissionQuery(db: WriterDb) {
+  return db
+    .select({ id: writerFiles.id })
+    .from(writerFiles)
+    .where(
+      and(
+        eq(writerFiles.assignmentId, writerAssignments.id),
+        eq(writerFiles.kind, "final"),
+      ),
+    );
+}
+
+export async function writerOrderWorkloads(db: WriterDb, writerIds: string[]) {
+  if (writerIds.length === 0)
+    return new Map<string, { inProgress: number; onRevision: number }>();
+  const rows = await db
+    .select({
+      writerId: writerAssignments.writerId,
+      inProgress: sql<number>`count(*) filter (where ${orders.status} <> 'revision'
+        and ${notExists(writerFinalSubmissionQuery(db))})::int`,
+      onRevision: sql<number>`count(*) filter (where ${orders.status} = 'revision')::int`,
+    })
+    .from(writerAssignments)
+    .innerJoin(orders, eq(orders.id, writerAssignments.orderId))
+    .where(
+      and(
+        inArray(writerAssignments.writerId, writerIds),
+        isNull(writerAssignments.releasedAt),
+        eq(writerAssignments.decision, "accepted"),
+        inArray(orders.status, openWriterOrderStatuses),
+      ),
+    )
+    .groupBy(writerAssignments.writerId);
+
+  return new Map(rows.map(({ writerId, ...workload }) => [writerId, workload]));
+}
+
 export const writerOrderSummaryFields = {
   id: orders.id,
   topic: orders.topic,

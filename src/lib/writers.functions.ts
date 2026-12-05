@@ -65,9 +65,11 @@ import {
   requireWriterAssignment,
   writerDocuments,
   writerExtensionRequests,
+  writerFinalSubmissionQuery,
   writableWriterOrder,
   writerOrderSummary,
   writerOrderSummaryFields,
+  writerOrderWorkloads,
   writerMessageNotifications,
   writerThreadAccess,
   type WriterDb,
@@ -145,17 +147,7 @@ export const getWriterWorkspace = createServerFn({ method: "GET" })
         .select({
           order: writerOrderSummaryFields,
           assignment: writerAssignments,
-          submitted: exists(
-            db
-              .select({ id: writerFiles.id })
-              .from(writerFiles)
-              .where(
-                and(
-                  eq(writerFiles.assignmentId, writerAssignments.id),
-                  eq(writerFiles.kind, "final"),
-                ),
-              ),
-          ),
+          submitted: exists(writerFinalSubmissionQuery(db)),
         })
         .from(writerAssignments)
         .innerJoin(orders, eq(orders.id, writerAssignments.orderId))
@@ -1023,9 +1015,25 @@ export const getStaffWriterOrder = createServerFn({ method: "GET" })
               )
           : [],
       ]);
+    const candidates = assignment
+      ? []
+      : [
+          ...new Set([
+            ...applications.map((writer) => writer.writerId),
+            ...eligibleWriters.map((writer) => writer.id),
+          ]),
+        ];
+    const workloads = await writerOrderWorkloads(db, candidates);
+    const noOpenOrders = { inProgress: 0, onRevision: 0 };
     return {
-      applications,
-      eligibleWriters,
+      applications: applications.map((writer) => ({
+        ...writer,
+        workload: workloads.get(writer.writerId) ?? noOpenOrders,
+      })),
+      eligibleWriters: eligibleWriters.map((writer) => ({
+        ...writer,
+        workload: workloads.get(writer.id) ?? noOpenOrders,
+      })),
       assignmentIssue,
       overdue: !assignmentIssue && customerDeadline(order) <= now,
       paid: Boolean(order.paidAt),
