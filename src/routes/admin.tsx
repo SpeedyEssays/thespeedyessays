@@ -15,22 +15,16 @@ import { ChatThread } from '@/components/chat-thread'
 import { EndChat } from '@/components/end-chat'
 import { LocalTime } from '@/components/local-time'
 import { OrderDeadline } from '@/components/order-deadline'
-import { OrderPanel } from '@/components/order-panel'
 import { PortalShell } from '@/components/portal-shell'
 import { StaffAdmins } from '@/components/staff-admins'
 import { StaffCampaigns } from '@/components/staff-campaigns'
 import { StaffCustomerEmailInbox } from '@/components/staff-customer-email-inbox'
 import { StaffCustomerPresence } from '@/components/staff-customer-presence'
 import { StaffCustomers } from '@/components/staff-customers'
-import { StaffOrderDetails } from '@/components/staff-order-details'
-import { StaffOrderEditAccess } from '@/components/order-edit-access'
-import { StaffOrderEmail } from '@/components/staff-order-email'
-import { StaffOrderPrice } from '@/components/staff-order-price'
+import { StaffOrderWorkspace } from '@/components/staff-order-workspace'
 import { StaffOrderRequests } from '@/components/staff-order-requests'
 import { StaffFeedback } from '@/components/staff-feedback'
 import { StaffNotifications } from '@/components/staff-notifications'
-import { StaffOrderStatus } from '@/components/staff-order-status'
-import { StaffPaymentReminder } from '@/components/staff-payment-reminder'
 import { StaffPaymentTest } from '@/components/staff-payment-test'
 import { StaffWriters } from '@/components/staff-writers'
 import { StaffProfile } from '@/components/staff-profile'
@@ -47,8 +41,8 @@ import { getPortalSession } from '@/lib/identity.functions'
 import { chatPayload, type ChatAttachmentDraft } from '@/lib/chat-message'
 import { listDiscountCodes } from '@/lib/discount-codes.functions'
 import { hasOpenDeadline, isDeadlinePast } from '@/lib/order-deadline'
-import { canCheckout, orderStatuses, statusMeta, type AdminOrderView, type OrderStatus } from '@/lib/orders'
-import { listStaffOrders } from '@/lib/orders.functions'
+import { orderStatuses, statusMeta, type AdminOrderView, type OrderStatus } from '@/lib/orders'
+import { getStaffOrder, listStaffOrders } from '@/lib/orders.functions'
 import { formatUSD } from '@/lib/pricing'
 import { getMyStaffAvatar } from '@/lib/staff-avatar.functions'
 import { recordStaffActivity } from '@/lib/staff-presence.functions'
@@ -65,6 +59,7 @@ const searchSchema = z.object({
     .catch(undefined),
   customer: z.string().min(1).max(128).optional().catch(undefined),
   order: z.string().max(20).optional().catch(undefined),
+  writerSection: z.enum(['submissions', 'messages', 'extensions']).optional().catch(undefined),
   chat: z.uuid().optional().catch(undefined),
   testRef: z.string().regex(/^se-test-[0-9a-f-]{36}$/).optional().catch(undefined),
 })
@@ -102,11 +97,18 @@ export const Route = createFileRoute('/admin')({
     }
     return { canManageStaff: user.canManageStaff, supportName: user.supportName }
   },
-  loaderDeps: ({ search }) => ({ tab: search.tab, customer: search.customer }),
+  loaderDeps: ({ search }) => ({
+    tab: search.tab,
+    customer: search.customer,
+    activityOrder: search.tab === 'writers' ? search.order : undefined,
+  }),
   loader: async ({ deps }) => ({
     orders: deps.tab === 'orders'
       ? await listStaffOrders({ data: { customerId: deps.customer } })
       : [],
+    activityOrder: deps.activityOrder
+      ? await getStaffOrder({ data: { code: deps.activityOrder } })
+      : null,
     avatarId: deps.tab === 'profile' ? await getMyStaffAvatar() : null,
     discounts: deps.tab === 'campaigns' ? await listDiscountCodes() : [],
   }),
@@ -121,8 +123,8 @@ export const Route = createFileRoute('/admin')({
 })
 
 function Admin() {
-  const { tab = 'chat', customer, chat, order, testRef } = Route.useSearch()
-  const { orders, avatarId, discounts } = Route.useLoaderData()
+  const { tab = 'chat', customer, chat, order, testRef, writerSection } = Route.useSearch()
+  const { orders, activityOrder, avatarId, discounts } = Route.useLoaderData()
   const { canManageStaff, supportName } = Route.useRouteContext()
   useVisibleActivity(recordStaffActivity, Boolean(supportName))
   const { data: counts, refresh: refreshUnread } = useInboxData(getStaffInboxCounts)
@@ -178,7 +180,16 @@ function Admin() {
       {tab === 'feedback' && <StaffFeedback />}
       {tab === 'email' && <StaffCustomerEmailInbox />}
       {tab === 'campaigns' && <StaffCampaigns key={customer ?? 'all'} codes={discounts} customerId={customer} />}
-      {tab === 'writers' && <StaffWriters canManageStaff={canManageStaff} />}
+      {tab === 'writers' && (
+        <StaffWriters
+          canManageStaff={canManageStaff}
+          activityCode={order}
+          activityOrder={activityOrder}
+          activitySection={writerSection}
+          replyNotice={supportName ? undefined : supportNameRequired}
+          onOrderRead={refreshUnread}
+        />
+      )}
       {tab === 'requests' && <StaffOrderRequests key={order ?? 'all'} code={order} />}
       {tab === 'profile' && <StaffProfile avatarId={avatarId} supportName={supportName} />}
       {tab === 'payment-test' && <StaffPaymentTest key={testRef ?? 'new'} reference={testRef} />}
@@ -418,105 +429,19 @@ function StaffOrders({
               ))}
             </TableBody>
           </Table>
-          <section
-            id="staff-order-detail"
-            aria-label={`Selected order ${order.code}`}
-            className="scroll-mt-4 space-y-3"
+          <StaffOrderWorkspace
             key={order.code}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3">
-              <div>
-                {order.clientName && (
-                  <p className="break-words text-sm font-semibold">
-                    {order.clientName}
-                  </p>
-                )}
-                <p className="break-all text-sm text-muted-foreground">
-                  {order.clientEmail}
-                </p>
-                <StaffCustomerPresence userId={order.clientId} />
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="xl:hidden"
-                  asChild
-                >
-                  <a href="#staff-order-actions">Order actions</a>
-                </Button>
-                <Button size="sm" variant="outline" asChild>
-                  <Link
-                    to="/admin"
-                    search={{ tab: 'customers', customer: order.clientId }}
-                  >
-                    Customer profile
-                  </Link>
-                </Button>
-                <Button size="sm" variant="outline" asChild>
-                  <Link to="/admin" search={{ tab: 'requests', order: order.code }}>Order requests</Link>
-                </Button>
-                <Button size="sm" variant="outline" asChild>
-                  <Link
-                    to="/admin"
-                    search={{
-                      tab: 'notifications',
-                      customer: order.clientId,
-                      order: order.code,
-                    }}
-                  >
-                    <Bell /> Send notification
-                  </Link>
-                </Button>
-              </div>
-            </div>
-            <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
-              <OrderPanel
-                order={order}
-                now={now}
-                staff
-                replyNotice={supportName ? undefined : supportNameRequired}
-                onRead={onRead}
-                writerUnread={writerOrders?.[order.code]?.unread}
-                openWriterMessages={writerMessagesOpen}
-              />
-              <aside
-                id="staff-order-actions"
-                aria-label="Order actions"
-                className="min-w-0 scroll-mt-4 space-y-3"
-              >
-                <StaffOrderStatus
-                  key={`${order.status}:${order.checkoutStarted}`}
-                  order={order}
-                  now={now}
-                  onSaved={async (message) => {
-                    await router.invalidate()
-                    setNotice(message)
-                  }}
-                />
-                <StaffOrderEditAccess key={order.code} code={order.code} />
-                <StaffOrderDetails
-                  key={order.detailsRevision}
-                  order={order}
-                  onSaved={async () => {
-                    setNotice('Order details saved.')
-                    await router.invalidate()
-                  }}
-                />
-                {canCheckout(order) && (
-                  <StaffPaymentReminder code={order.code} />
-                )}
-                <StaffOrderPrice
-                  order={order}
-                  onSaved={async (message) => {
-                    await router.invalidate()
-                    setNotice(message)
-                  }}
-                />
-                <StaffOrderEmail order={order} />
-              </aside>
-            </div>
-          </section>
+            order={order}
+            now={now}
+            replyNotice={supportName ? undefined : supportNameRequired}
+            onRead={onRead}
+            writerUnread={writerOrders?.[order.code]?.unread}
+            openWriterMessages={writerMessagesOpen}
+            onSaved={async (message) => {
+              await router.invalidate()
+              setNotice(message)
+            }}
+          />
         </>
       ) : (
         <p className="rounded-xl border bg-card p-6">

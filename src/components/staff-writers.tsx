@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { StaffWriterVerificationDialog } from "@/components/staff-writer-verification";
 import { StaffWriterGmail } from "@/components/staff-writer-gmail";
 import { StaffWriterActivity } from "@/components/staff-writer-activity";
+import type { StaffWriterSection } from "@/components/staff-writer-order";
 import {
   StaffWriterAnnouncements,
   StaffWriterPayouts,
@@ -54,6 +55,7 @@ import {
   type WriterBlockReason,
 } from "@/lib/writer-decision-email";
 import { writerDisplayId } from "@/lib/writers";
+import type { AdminOrderView } from "@/lib/orders";
 
 type Writer = Awaited<ReturnType<typeof listStaffWriters>>[number];
 type Decision = "active" | "blocked" | "declined";
@@ -95,7 +97,21 @@ function DecisionEmailStatus({ email }: { email: Writer["decisionEmail"] }) {
   );
 }
 
-export function StaffWriters({ canManageStaff }: { canManageStaff: boolean }) {
+export function StaffWriters({
+  canManageStaff,
+  activityCode,
+  activityOrder,
+  activitySection,
+  replyNotice,
+  onOrderRead,
+}: {
+  canManageStaff: boolean;
+  activityCode?: string;
+  activityOrder: AdminOrderView | null;
+  activitySection?: StaffWriterSection;
+  replyNotice?: string;
+  onOrderRead: () => void;
+}) {
   const { data, error, refresh } = useInboxData(listStaffWriters, 15_000);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -255,7 +271,13 @@ export function StaffWriters({ canManageStaff }: { canManageStaff: boolean }) {
           <TabsTrigger value="announcements">Announcements</TabsTrigger>
         </TabsList>
         <TabsContent value="activity" className="mt-3">
-          <StaffWriterActivity />
+          <StaffWriterActivity
+            selectedCode={activityCode}
+            selectedOrder={activityOrder}
+            selectedSection={activitySection}
+            replyNotice={replyNotice}
+            onRead={onOrderRead}
+          />
         </TabsContent>
         <TabsContent value="accounts" className="mt-3 space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">

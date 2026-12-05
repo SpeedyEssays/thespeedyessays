@@ -40,7 +40,7 @@ import {
   type OrderView,
 } from '@/lib/orders'
 import { assignmentTypeLabel, deadlines, formatOrderLength, formatUSD, orderServices } from '@/lib/pricing'
-import { StaffWriterOrder } from '@/components/staff-writer-order'
+import { StaffWriterOrder, type StaffWriterSection } from '@/components/staff-writer-order'
 import { CustomerWriterChat } from '@/components/writer-chat'
 import { orderLanguages, orderSoftware } from '@/lib/order-requirements'
 
@@ -56,6 +56,7 @@ export function OrderPanel({
   unreadMessages,
   writerUnread,
   openWriterMessages = false,
+  writerSection,
 }: {
   order: OrderView
   now: number | null
@@ -68,6 +69,7 @@ export function OrderPanel({
   unreadMessages?: number
   writerUnread?: number
   openWriterMessages?: boolean
+  writerSection?: StaffWriterSection
 }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
@@ -400,10 +402,11 @@ export function OrderPanel({
       {staff ? (
         <>
           <StaffWriterOrder
-            key={order.code + ':' + openWriterMessages}
+            key={order.code + ':' + (writerSection ?? openWriterMessages)}
             code={order.code}
             unread={writerUnread}
-            openMessages={openWriterMessages}
+            openMessages={openWriterMessages || writerSection === 'messages'}
+            initialSection={writerSection}
             onRead={onRead}
             onDeliveryChange={() => void router.invalidate()}
           />

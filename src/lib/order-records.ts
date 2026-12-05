@@ -120,6 +120,7 @@ export async function listOrdersForUser(userId: string) {
 
 export async function listAllOrders(
   customerId?: string,
+  orderId?: number,
 ): Promise<AdminOrderView[]> {
   const rows = await getDb()
     .select({
@@ -133,7 +134,10 @@ export async function listAllOrders(
     })
     .from(orders)
     .leftJoin(orderTips, eq(orderTips.orderId, orders.id))
-    .where(customerId ? eq(orders.userId, customerId) : undefined)
+    .where(and(
+      customerId ? eq(orders.userId, customerId) : undefined,
+      orderId === undefined ? undefined : eq(orders.id, orderId),
+    ))
     .orderBy(desc(orders.createdAt), desc(orders.id))
     .limit(500)
   const files = await filesFor(rows.map(({ order }) => order.id))

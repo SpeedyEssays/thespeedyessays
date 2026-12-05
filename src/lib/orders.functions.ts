@@ -196,6 +196,16 @@ export const listStaffOrders = createServerFn({ method: 'GET' })
   )
   .handler(({ data }) => listAllOrders(data?.customerId))
 
+export const getStaffOrder = createServerFn({ method: 'GET' })
+  .middleware([requireAdmin])
+  .validator(z.object({ code: z.string().max(20) }))
+  .handler(async ({ data }) => {
+    const id = orderIdFromCode(data.code)
+    if (id === null) return null
+    const [order] = await listAllOrders(undefined, id)
+    return order ?? null
+  })
+
 export const offerOrderPrice = createServerFn({ method: 'POST' })
   .middleware([requireAdmin])
   .validator(z.object({

@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDownToLine, UsersRound } from "lucide-react";
 import { UnreadBadge } from "@/components/chat-indicators";
 import { LocalTime } from "@/components/local-time";
@@ -21,17 +21,21 @@ import {
 import { writerExtensionOptions } from "@/lib/writer-extension";
 import { writerRejectionLabels, type WriterFileKind } from "@/lib/writers";
 
+export type StaffWriterSection = "submissions" | "messages" | "extensions";
+
 export function StaffWriterOrder({
   code,
   onDeliveryChange,
   unread,
   openMessages = false,
+  initialSection,
   onRead,
 }: {
   code: string;
   onDeliveryChange: () => void;
   unread?: number;
   openMessages?: boolean;
+  initialSection?: StaffWriterSection;
   onRead?: () => void;
 }) {
   const load = useCallback(
@@ -44,10 +48,19 @@ export function StaffWriterOrder({
   const [notice, setNotice] = useState("");
   const [release, setRelease] = useState(false);
   const [showMessages, setShowMessages] = useState(openMessages);
+  const sectionRef = useRef<HTMLDivElement>(null);
+  const hasFocusedSection = useRef(false);
   const [extensionChoices, setExtensionChoices] = useState<
     Record<string, number>
   >({});
   const [selectedWriter, setSelectedWriter] = useState("");
+
+  useEffect(() => {
+    if (!data || !sectionRef.current || hasFocusedSection.current) return;
+    hasFocusedSection.current = true;
+    sectionRef.current.focus({ preventScroll: true });
+    sectionRef.current.scrollIntoView?.({ block: "start" });
+  }, [data]);
 
   async function run(action: () => Promise<unknown>, message: string) {
     if (busy) return;
@@ -230,24 +243,35 @@ export function StaffWriterOrder({
                 </ul>
               </div>
             )}
-            <WriterDocuments
-              files={data.documents}
-              label="Private writer submissions"
-              onStage={
-                assignment.canMessage && assignment.decision === "accepted"
-                  ? stageFile
-                  : undefined
-              }
-              busy={busy}
-            />
-            {data.documents.length > 0 && (
-              <p className="text-sm text-muted-foreground">
-                Review files here before sharing. For final copies, add a
-                preview under Files for customer, then mark the order delivered.
-              </p>
-            )}
+            <div
+              className="scroll-mt-4 space-y-2"
+              ref={initialSection === "submissions" ? sectionRef : undefined}
+              tabIndex={initialSection === "submissions" ? -1 : undefined}
+            >
+              <WriterDocuments
+                files={data.documents}
+                label="Private writer submissions"
+                onStage={
+                  assignment.canMessage && assignment.decision === "accepted"
+                    ? stageFile
+                    : undefined
+                }
+                busy={busy}
+              />
+              {data.documents.length > 0 && (
+                <p className="text-sm text-muted-foreground">
+                  Review files here before sharing. For final copies, add a
+                  preview under Files for customer, then mark the order
+                  delivered.
+                </p>
+              )}
+            </div>
             {data.extensions.length > 0 && (
-              <div className="space-y-2">
+              <div
+                className="scroll-mt-4 space-y-2"
+                ref={initialSection === "extensions" ? sectionRef : undefined}
+                tabIndex={initialSection === "extensions" ? -1 : undefined}
+              >
                 <h4 className="text-sm font-semibold">
                   Writer extension requests
                 </h4>
@@ -359,7 +383,12 @@ export function StaffWriterOrder({
               <UnreadBadge count={unread} />
             </Button>
             {showMessages && (
-              <Tabs defaultValue="team">
+              <Tabs
+                defaultValue="team"
+                className="scroll-mt-4"
+                ref={initialSection === "messages" ? sectionRef : undefined}
+                tabIndex={initialSection === "messages" ? -1 : undefined}
+              >
                 <TabsList aria-label="Writer conversations">
                   <TabsTrigger value="team">Support and writer</TabsTrigger>
                   {assignment.decision === "accepted" && (
