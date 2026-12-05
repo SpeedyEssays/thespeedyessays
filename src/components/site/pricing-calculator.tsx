@@ -9,8 +9,8 @@ import { OrderSoftwareField } from '@/components/order-requirement-fields'
 import { selectedSoftware, type SoftwareSelection } from '@/lib/order-requirements'
 import { minimumDiscountMessage, type DiscountQuote } from '@/lib/discount-codes'
 import {
-  academicLevels, deadlines, estimatePrice, formatUSD, lengthForAssignment, maxOrderLength,
-  MIN_CHECKOUT_CENTS, parseOrderLength, PRESENTATION_TYPE, quoteLength,
+  academicLevels, deadlines, estimatePrice, formatOrderLength, formatUSD, lengthError, lengthForAssignment,
+  MIN_CHECKOUT_CENTS, PRESENTATION_TYPE, quoteLength,
   type AcademicLevelId, type AssignmentType, type DeadlineId, type OrderLength, type OrderService,
 } from '@/lib/pricing'
 import { cn } from '@/lib/utils'
@@ -26,12 +26,14 @@ export function PricingCalculator({ className }: { className?: string }) {
   const [software, setSoftware] = useState<SoftwareSelection>('none')
   const [speakerNotes, setSpeakerNotes] = useState(false)
   const [discount, setDiscount] = useState<DiscountQuote | null>(null)
-  const validLength = parseOrderLength(length.amount, length.unit) !== undefined
+  const primaryLengthError = lengthError(length)
+  const extraLengthError = length.additional && lengthError(length.additional, true)
+  const validLength = !primaryLengthError && !extraLengthError
   const input = { level, service, software: selectedSoftware(software), ...quoteLength(length),
     extras: { speakerNotes }, discountPercent: discount?.percent }
   const quote = estimatePrice({ ...input, deadline })
   const relaxed = estimatePrice({ ...input, deadline: '14d' })
-  const isSlideQuote = length.unit === 'slides'
+  const hasSlides = quote.slideCount !== undefined
   const belowMinimum = Boolean(discount && Math.round(quote.total * 100) < MIN_CHECKOUT_CENTS)
   const canContinue = validLength && software !== '' && !belowMinimum
 
@@ -101,9 +103,9 @@ export function PricingCalculator({ className }: { className?: string }) {
             if (next.unit === 'slides') setType(PRESENTATION_TYPE)
           }}
           quote={quote}
-          error={validLength ? undefined : `Enter 1 to ${maxOrderLength(length.unit).toLocaleString('en-US')} ${length.unit}.`}
+          error={primaryLengthError}
         />
-        {isSlideQuote && <SpeakerNotesField id="calc-speaker-notes" checked={speakerNotes} onChange={setSpeakerNotes} />}
+        {(hasSlides || length.unit === 'slides') && <SpeakerNotesField id="calc-speaker-notes" checked={speakerNotes} onChange={setSpeakerNotes} />}
         <OrderSoftwareField id="calc-software" value={software} onChange={setSoftware} fee={quote.softwareRate} />
         <DiscountCodeField id="calc-discount" discount={discount} onChange={setDiscount} />
         {belowMinimum && <p role="alert" className="text-sm text-destructive">{minimumDiscountMessage}</p>}
@@ -115,10 +117,19 @@ export function PricingCalculator({ className }: { className?: string }) {
           <p className="font-display text-4xl font-semibold tabular-nums" aria-live="polite">
             {validLength && !belowMinimum ? formatUSD(quote.total) : '—'}
           </p>
-          <p className="text-xs text-muted-foreground">
-            {formatUSD(isSlideQuote ? quote.perSlide : quote.perPage)} per {isSlideQuote ? 'slide' : 'page'}
-            {canContinue && Math.round(relaxed.total * 100) >= MIN_CHECKOUT_CENTS && quote.total > relaxed.total && <> · save {formatUSD(quote.total - relaxed.total)} with a 14-day deadline</>}
-          </p>
+          {validLength && quote.pages > 0 && hasSlides ? (
+            <div className="space-y-1 text-xs text-muted-foreground">
+              <p>{formatOrderLength(quote.pages)} × {formatUSD(quote.perPage)} · {formatUSD(quote.pageBase)}</p>
+              <p>{formatOrderLength(0, null, quote.slideCount)} × {formatUSD(quote.perSlide)} · {formatUSD(quote.slideBase)}</p>
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              {formatUSD(hasSlides ? quote.perSlide : quote.perPage)} per {hasSlides ? 'slide' : 'page'}
+            </p>
+          )}
+          {canContinue && Math.round(relaxed.total * 100) >= MIN_CHECKOUT_CENTS && quote.total > relaxed.total && (
+            <p className="text-xs text-muted-foreground">Save {formatUSD(quote.total - relaxed.total)} with a 14-day deadline</p>
+          )}
           {quote.softwareFee > 0 && (
             <p className="text-xs text-muted-foreground">
               Includes {formatUSD(quote.softwareFee)} for software work
@@ -135,10 +146,10 @@ export function PricingCalculator({ className }: { className?: string }) {
               type,
               service,
               software: input.software ?? undefined,
-              pages: length.unit === 'pages' ? quote.pages : undefined,
+              pages: input.pages || undefined,
               words: input.wordCount,
               slides: input.slideCount,
-              speakerNotes: isSlideQuote && speakerNotes ? true : undefined,
+              speakerNotes: hasSlides && speakerNotes ? true : undefined,
               discount: discount?.code,
             }}>
               Continue to order <ArrowRight />

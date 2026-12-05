@@ -60,6 +60,7 @@ import {
   formatUSD,
 } from "@/lib/pricing";
 import { useInboxData } from "@/lib/use-inbox-data";
+import { useVisibleActivity } from "@/lib/use-customer-activity";
 import { useWriterFinanceUpdates } from "@/lib/use-writer-finance-updates";
 import { useOrderClock } from "@/lib/use-portal-clock";
 import { cn } from "@/lib/utils";
@@ -68,6 +69,7 @@ import {
   markWriterThreadRead,
 } from "@/lib/writers.functions";
 import { readWriterAnnouncements } from "@/lib/writer-services.functions";
+import { recordWriterActivity } from "@/lib/writer-presence.functions";
 import {
   formatWriterDeadlineDistance,
   writerDisplayId,
@@ -150,6 +152,7 @@ export function WritersWorkspace({
   );
   const workspace = data ?? initial;
   const watchedWork = workspace?.work;
+  useVisibleActivity(recordWriterActivity, Boolean(watchedWork));
   const [financeRevision, setFinanceRevision] = useState(0);
   const refreshFinances = useCallback(() => {
     refresh();

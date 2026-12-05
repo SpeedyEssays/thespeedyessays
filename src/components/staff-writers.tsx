@@ -114,6 +114,7 @@ export function StaffWriters({
 }) {
   const { data, error, refresh } = useInboxData(listStaffWriters, 15_000);
   const [search, setSearch] = useState("");
+  const [onlineOnly, setOnlineOnly] = useState(false);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Writer | null>(null);
   const [editing, setEditing] = useState<Writer | null>(null);
@@ -130,12 +131,17 @@ export function StaffWriters({
   const [blockDetail, setBlockDetail] = useState("");
   const query = search.trim().toLowerCase();
   const writers =
-    data?.filter((writer) =>
-      [writer.name, writer.email, writerDisplayId(writer.writerNumber)]
-        .join(" ")
-        .toLowerCase()
-        .includes(query),
+    data?.filter(
+      (writer) =>
+        (!onlineOnly || (writer.online && !error)) &&
+        [writer.name, writer.email, writerDisplayId(writer.writerNumber)]
+          .join(" ")
+          .toLowerCase()
+          .includes(query),
     ) ?? [];
+  const onlineCount = !error
+    ? data?.filter((writer) => writer.online).length
+    : undefined;
   const ready =
     data?.filter(
       (writer) => writer.status === "pending" && writer.assessment === "review",
@@ -293,10 +299,23 @@ export function StaffWriters({
                 }}
               />
             </label>
-            <StaffWriterGmail
-              canManageStaff={canManageStaff}
-              onConnect={refresh}
-            />
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant={onlineOnly ? "secondary" : "outline"}
+                aria-pressed={onlineOnly}
+                onClick={() => {
+                  setOnlineOnly(!onlineOnly);
+                  setPage(1);
+                }}
+              >
+                Online only {onlineCount !== undefined && `(${onlineCount})`}
+              </Button>
+              <StaffWriterGmail
+                canManageStaff={canManageStaff}
+                onConnect={refresh}
+              />
+            </div>
           </div>
           {error && (
             <p role="alert" className="text-sm text-destructive">
@@ -330,7 +349,9 @@ export function StaffWriters({
                         colSpan={5}
                         className="p-6 text-center text-muted-foreground"
                       >
-                        No matching writer accounts.
+                        {onlineOnly && !query && !error
+                          ? "No writers are online right now."
+                          : "No matching writer accounts."}
                       </TableCell>
                     </TableRow>
                   )}
@@ -346,6 +367,25 @@ export function StaffWriters({
                           <p className="text-xs text-muted-foreground">
                             {writerDisplayId(writer.writerNumber)} ·{" "}
                             {writer.email}
+                          </p>
+                          <p
+                            className={
+                              writer.online && !error
+                                ? "mt-1 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800"
+                                : "mt-1 text-xs text-muted-foreground"
+                            }
+                          >
+                            {writer.online && !error && (
+                              <span
+                                aria-hidden="true"
+                                className="size-2 rounded-full bg-emerald-600"
+                              />
+                            )}
+                            {error
+                              ? "Activity unavailable"
+                              : writer.online
+                                ? "Online"
+                                : "Offline"}
                           </p>
                         </TableCell>
                         <TableCell>

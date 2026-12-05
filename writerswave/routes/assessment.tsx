@@ -1,5 +1,7 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { getWriterAssessment } from "@/lib/writer-assessment.functions";
+import { recordWriterActivity } from "@/lib/writer-presence.functions";
+import { useVisibleActivity } from "@/lib/use-customer-activity";
 import { getWriterAccess } from "../access.functions";
 import { WriterAssessment } from "../assessment";
 
@@ -26,5 +28,6 @@ export const Route = createFileRoute("/assessment")({
 });
 
 function AssessmentScreen() {
+  useVisibleActivity(recordWriterActivity, true);
   return <WriterAssessment initial={Route.useLoaderData()} />;
 }

@@ -1,5 +1,7 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { getWriterVerification } from "@/lib/writer-verification.functions";
+import { recordWriterActivity } from "@/lib/writer-presence.functions";
+import { useVisibleActivity } from "@/lib/use-customer-activity";
 import { getWriterAccess } from "../access.functions";
 import { WriterVerification } from "../verification";
 
@@ -24,5 +26,6 @@ export const Route = createFileRoute("/verification")({
 });
 
 function VerificationScreen() {
+  useVisibleActivity(recordWriterActivity, true);
   return <WriterVerification initial={Route.useLoaderData()} />;
 }

@@ -46,6 +46,7 @@ export const listStaffWriters = createServerFn({ method: "GET" })
       email: string;
       status: WriterStatus;
       verified: boolean;
+      online: boolean;
       verificationStatus: WriterVerificationStatus | null;
       quizStartedAt: Date | null;
       quizSubmittedAt: Date | null;
@@ -61,6 +62,9 @@ export const listStaffWriters = createServerFn({ method: "GET" })
     }>(sql`
       select w.user_id as id, w.name, w.phone, w.writer_number as "writerNumber", a.email, w.status,
         a.email_confirmed_at is not null as verified, v.status as "verificationStatus",
+        coalesce(p.last_seen_at >= now() - interval '90 seconds', false)
+          and w.status <> 'blocked' and a.email_confirmed_at is not null
+          and (a.banned_until is null or a.banned_until <= now()) as online,
         s.quiz_started_at as "quizStartedAt",
         s.quiz_submitted_at as "quizSubmittedAt", s.essay_started_at as "essayStartedAt",
         s.essay_submitted_at as "essaySubmittedAt", s.documents_submitted_at as "documentsSubmittedAt", s.declined_at as "declinedAt",
@@ -71,6 +75,7 @@ export const listStaffWriters = createServerFn({ method: "GET" })
         case when b.id is null then s.decision_email_failure else b.decision_email_failure end as "decisionEmailFailure"
       from public.writer_profiles w
       join auth.users a on a.id::text = w.user_id
+      left join public.writer_presence p on p.writer_id = w.user_id
       left join public.writer_assessments s on s.writer_id = w.user_id
       left join public.writer_block_notices b on b.writer_id = w.user_id and w.status = 'blocked'
       left join lateral (

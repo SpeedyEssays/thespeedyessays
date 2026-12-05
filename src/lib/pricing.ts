@@ -110,7 +110,8 @@ export const SPEAKER_NOTES_FEE = 10
 export const MIN_CHECKOUT_CENTS = 200
 
 export type LengthUnit = 'pages' | 'words' | 'slides'
-export type OrderLength = { unit: LengthUnit; amount: string }
+type OrderQuantity = { unit: LengthUnit; amount: string }
+export type OrderLength = OrderQuantity & { additional?: OrderQuantity }
 
 export function maxOrderLength(unit: LengthUnit) {
   if (unit === 'slides') return MAX_ORDER_SLIDES
@@ -122,26 +123,44 @@ export function parseOrderLength(value: unknown, unit: LengthUnit) {
   return Number.isInteger(amount) && amount >= 1 && amount <= maxOrderLength(unit) ? amount : undefined
 }
 
-export function quoteLength({ unit, amount }: OrderLength) {
-  const count = parseOrderLength(amount, unit)
+export function additionalLengthUnit(length: OrderLength) {
+  return length.additional?.unit ?? (length.unit === 'slides' ? 'pages' : 'slides')
+}
+
+export function lengthError(quantity: OrderQuantity, optional = false) {
+  if (optional && Number(quantity.amount) === 0) return undefined
+  if (parseOrderLength(quantity.amount, quantity.unit) !== undefined) return undefined
+  return `Enter 1 to ${maxOrderLength(quantity.unit).toLocaleString('en-US')} ${quantity.unit}.`
+}
+
+export function quoteLength(length: OrderLength) {
+  function count(unit: LengthUnit) {
+    const quantity = length.unit === unit ? length : length.additional
+    return quantity?.unit === unit ? parseOrderLength(quantity.amount, unit) : undefined
+  }
   return {
-    pages: unit === 'pages' ? (count ?? 1) : 1,
-    wordCount: unit === 'words' ? count : undefined,
-    slideCount: unit === 'slides' ? count : undefined,
+    pages: count('pages') ?? 0,
+    wordCount: count('words'),
+    slideCount: count('slides'),
   }
 }
 
 export function changeLengthUnit(length: OrderLength, unit: LengthUnit): OrderLength {
   if (unit === length.unit) return length
+  const { additional, ...primary } = length
+  if (additional && (length.unit === 'slides') !== (unit === 'slides'))
+    return { ...changeLengthUnit(additional, unit), additional: primary }
   const count = parseOrderLength(length.amount, length.unit)
   const wholeUnits = count === undefined ? 1
     : length.unit === 'words' ? Math.ceil(count / WORDS_PER_PAGE) : count
-  return { unit, amount: String(unit === 'words' ? wholeUnits * WORDS_PER_PAGE : wholeUnits) }
+  return { ...length, unit, amount: String(unit === 'words' ? wholeUnits * WORDS_PER_PAGE : wholeUnits) }
 }
 
 export function lengthForAssignment(type: AssignmentType, length: OrderLength): OrderLength {
   if (type === PRESENTATION_TYPE) return changeLengthUnit(length, 'slides')
-  return length.unit === 'slides' ? changeLengthUnit(length, 'pages') : length
+  return length.unit === 'slides'
+    ? changeLengthUnit(length, length.additional?.unit ?? 'pages')
+    : length
 }
 
 export function formatOrderLength(
@@ -149,13 +168,14 @@ export function formatOrderLength(
   wordCount?: number | null,
   slideCount?: number | null,
 ) {
-  if (slideCount != null)
-    return `${slideCount.toLocaleString('en-US')} ${slideCount === 1 ? 'slide' : 'slides'}`
   const unit = pages === 1 ? 'page' : 'pages'
   const pageCount = pages.toLocaleString('en-US')
-  if (wordCount != null)
-    return `${wordCount.toLocaleString('en-US')} ${wordCount === 1 ? 'word' : 'words'} (${pageCount} billable ${unit})`
-  return `${pageCount} ${unit}`
+  const written = wordCount != null
+    ? `${wordCount.toLocaleString('en-US')} ${wordCount === 1 ? 'word' : 'words'} (${pageCount} billable ${unit})`
+    : `${pageCount} ${unit}`
+  if (slideCount == null) return written
+  const slides = `${slideCount.toLocaleString('en-US')} ${slideCount === 1 ? 'slide' : 'slides'}`
+  return pages > 0 || wordCount != null ? `${written} + ${slides}` : slides
 }
 
 export type AcademicLevelId = (typeof academicLevels)[number]['id']
@@ -203,14 +223,16 @@ export function estimatePrice(input: {
   const deadline = deadlines.find((d) => d.id === input.deadline) ?? deadlines[0]
   const wordCount = parseOrderLength(input.wordCount, 'words')
   const slideCount = parseOrderLength(input.slideCount, 'slides')
-  const pages = slideCount !== undefined ? 0
-    : wordCount === undefined ? (parseOrderLength(input.pages, 'pages') ?? 1)
-      : Math.ceil(wordCount / WORDS_PER_PAGE)
+  const pages = wordCount === undefined
+    ? (parseOrderLength(input.pages, 'pages') ?? (slideCount === undefined ? 1 : 0))
+    : Math.ceil(wordCount / WORDS_PER_PAGE)
   const service = orderServices[input.service ?? 'writing']
   const rate = level.rate * deadline.multiplier * service.rate
   const perPage = round(rate)
   const perSlide = round(level.slideRate * deadline.multiplier * service.rate)
-  const base = round(slideCount === undefined ? perPage * pages : perSlide * slideCount)
+  const pageBase = round(perPage * pages)
+  const slideBase = round(perSlide * (slideCount ?? 0))
+  const base = round(pageBase + slideBase)
 
   let extras = 0
   if (input.extras?.topWriter) extras += base * extraPrices.topWriter.percent
@@ -228,6 +250,8 @@ export function estimatePrice(input: {
     perSlide,
     pages,
     slideCount,
+    pageBase,
+    slideBase,
     base,
     extras,
     softwareRate,
@@ -236,7 +260,7 @@ export function estimatePrice(input: {
     subtotal: subtotalCents / 100,
     discount: (subtotalCents - totalCents) / 100,
     total: totalCents / 100,
-    words: slideCount === undefined ? (wordCount ?? pages * WORDS_PER_PAGE) : 0,
+    words: wordCount ?? pages * WORDS_PER_PAGE,
   }
 }
 

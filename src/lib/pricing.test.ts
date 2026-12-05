@@ -28,7 +28,8 @@ describe("order estimates", () => {
     for (const length of [
       { pages: 40 },
       { wordCount: 100 },
-      { slideCount: 600 },
+      { pages: 0, slideCount: 600 },
+      { pages: 3, slideCount: 7 },
     ]) {
       const standard = estimatePrice({
         ...base,
@@ -109,6 +110,7 @@ describe("order estimates", () => {
       estimatePrice({
         ...base,
         service: "proofreading",
+        pages: 0,
         slideCount: 1,
       }).total,
     ).toBe(3.84);
@@ -130,7 +132,13 @@ describe("order estimates", () => {
     "uses the 14-day slide and software rates for %s",
     (level, perSlide, softwareFee) => {
       expect(
-        estimatePrice({ ...base, level, software: "python", slideCount: 1 }),
+        estimatePrice({
+          ...base,
+          level,
+          software: "python",
+          pages: 0,
+          slideCount: 1,
+        }),
       ).toMatchObject({ perSlide, softwareFee });
     },
   );
@@ -140,6 +148,7 @@ describe("order estimates", () => {
       estimatePrice({
         ...base,
         level: "high-school",
+        pages: 0,
         slideCount: 10,
         extras: { speakerNotes: true },
         discountPercent: 10,
@@ -154,6 +163,55 @@ describe("order estimates", () => {
     expect(
       estimatePrice({ ...base, extras: { speakerNotes: true } }),
     ).toMatchObject({ speakerNotesFee: 0, total: 8 });
+  });
+
+  it("adds separate page and slide prices and charges speaker notes once", () => {
+    const length = quoteLength({
+      unit: "pages",
+      amount: "3",
+      additional: { unit: "slides", amount: "7" },
+    });
+    const quote = estimatePrice({
+      ...base,
+      ...length,
+      extras: { speakerNotes: true },
+      discountPercent: 10,
+    });
+    expect(quote).toMatchObject({
+      pages: 3,
+      slideCount: 7,
+      pageBase: 24,
+      slideBase: 41.3,
+      speakerNotesFee: 10,
+      subtotal: 75.3,
+      total: 67.77,
+    });
+    expect(formatOrderLength(quote.pages, null, quote.slideCount)).toBe(
+      "3 pages + 7 slides",
+    );
+  });
+
+  it("keeps the exact word count when switching a mixed order to a presentation", () => {
+    const length = lengthForAssignment(PRESENTATION_TYPE, {
+      unit: "words",
+      amount: "551",
+      additional: { unit: "slides", amount: "2" },
+    });
+    expect(length).toMatchObject({
+      unit: "slides",
+      amount: "2",
+      additional: { unit: "words", amount: "551" },
+    });
+    const quote = estimatePrice({ ...base, ...quoteLength(length) });
+    expect(quote).toMatchObject({
+      pages: 3,
+      words: 551,
+      slideCount: 2,
+      total: 35.8,
+    });
+    expect(formatOrderLength(quote.pages, quote.words, quote.slideCount)).toBe(
+      "551 words (3 billable pages) + 2 slides",
+    );
   });
 
   it("includes the new formats and retains legacy assignment values", () => {

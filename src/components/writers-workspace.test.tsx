@@ -15,6 +15,9 @@ import type { getWriterWorkspace } from "@/lib/writers.functions";
 vi.mock("@/lib/use-writer-finance-updates", () => ({
   useWriterFinanceUpdates: vi.fn(),
 }));
+vi.mock("@/lib/writer-presence.functions", () => ({
+  recordWriterActivity: vi.fn().mockResolvedValue(null),
+}));
 vi.mock("@/lib/writers.functions", () => ({
   getWriterWorkspace: vi.fn().mockResolvedValue(null),
   markWriterThreadRead: vi.fn(),

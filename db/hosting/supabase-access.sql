@@ -10,6 +10,7 @@ alter table public.chat_conversations enable row level security;
 alter table public.chat_messages enable row level security;
 alter table public.customer_presence enable row level security;
 alter table public.staff_presence enable row level security;
+alter table public.writer_presence enable row level security;
 alter table public.staff_avatars enable row level security;
 alter table public.order_feedback enable row level security;
 alter table public.customer_notifications enable row level security;
@@ -24,7 +25,7 @@ alter table public.google_welcome_emails enable row level security;
 
 revoke all on public.orders, public.order_files, public.order_messages,
   public.chat_conversations, public.chat_messages, public.customer_presence,
-  public.staff_presence, public.staff_avatars, public.order_feedback, public.customer_notifications,
+  public.staff_presence, public.writer_presence, public.staff_avatars, public.order_feedback, public.customer_notifications,
   public.discount_codes
   from public, anon, authenticated;
 

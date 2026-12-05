@@ -422,6 +422,11 @@ export const writerProfiles = pgTable.withRLS('writer_profiles', {
   check('writer_profiles_status_valid', sql`${t.status} in ('pending','active','restricted','blocked')`),
 ])
 
+export const writerPresence = pgTable.withRLS('writer_presence', {
+  writerId: text('writer_id').primaryKey().references(() => writerProfiles.userId, { onDelete: 'cascade' }),
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull(),
+})
+
 export const writerVerifications = pgTable.withRLS('writer_verifications', {
   id: uuid().defaultRandom().primaryKey(),
   writerId: text('writer_id').notNull().references(() => writerProfiles.userId, { onDelete: 'cascade' }),

@@ -94,9 +94,9 @@ const createOrderInput = z.object({
   hasFiles: z.boolean(),
   placementFileIds: z.array(z.uuid()).default([]),
 }).refine(
-  ({ slideCount, type, pages, wordCount }) => slideCount === undefined
-    ? pages >= 1
-    : type === PRESENTATION_TYPE && pages === 0 && wordCount === undefined,
+  ({ slideCount, type, pages, wordCount }) =>
+    pages >= 1 || wordCount !== undefined ||
+    (type === PRESENTATION_TYPE && slideCount !== undefined),
   { message: 'Choose a valid page, word or slide count for this assignment.' },
 ).refine(
   ({ software, softwareDetails }) => software !== 'other' || Boolean(softwareDetails),

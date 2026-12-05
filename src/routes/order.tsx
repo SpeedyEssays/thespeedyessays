@@ -42,8 +42,8 @@ import {
   formatUSD,
   formatOrderLength,
   formattingStyles,
+  lengthError,
   lengthForAssignment,
-  maxOrderLength,
   MIN_CHECKOUT_CENTS,
   orderServiceIds,
   orderServices,
@@ -82,9 +82,7 @@ export const Route = createFileRoute('/order')({
     software: orderSoftwareIds.find((software) => software === search.software),
     pages: parseOrderLength(search.pages, 'pages'),
     words: parseOrderLength(search.words, 'words'),
-    slides: search.type === PRESENTATION_TYPE
-      ? parseOrderLength(search.slides, 'slides')
-      : undefined,
+    slides: parseOrderLength(search.slides, 'slides'),
     speakerNotes: search.speakerNotes === true ? true : undefined,
     discount: discountCodeInput.safeParse(search.discount).data,
   }),
@@ -211,6 +209,23 @@ type FormState = {
   agree: boolean
 }
 
+function initialOrderLength(search: OrderSearch, type: AssignmentType): OrderLength {
+  const written = search.words !== undefined
+    ? { unit: 'words' as const, amount: String(search.words) }
+    : { unit: 'pages' as const, amount: String(search.pages ?? 3) }
+  if (type === PRESENTATION_TYPE) {
+    return {
+      unit: 'slides',
+      amount: String(search.slides ?? 3),
+      additional: search.words !== undefined || search.pages !== undefined ? written : undefined,
+    }
+  }
+  return {
+    ...written,
+    additional: search.slides === undefined ? undefined : { unit: 'slides', amount: String(search.slides) },
+  }
+}
+
 function OrderPage() {
   const search = Route.useSearch()
   const { checkout, discount: initialDiscount } = Route.useLoaderData()
@@ -226,8 +241,12 @@ function OrderPage() {
   const submission = useRef<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
+  const startingType = search.type ?? (
+    search.slides !== undefined && search.pages === undefined && search.words === undefined
+      ? PRESENTATION_TYPE : 'Essay'
+  )
   const [form, setForm] = useState<FormState>({
-    type: search.type ?? 'Essay',
+    type: startingType,
     service: search.service ?? 'writing',
     language: 'en-US',
     software: search.software ?? 'none',
@@ -237,13 +256,7 @@ function OrderPage() {
     level: search.level ?? 'undergraduate',
     style: 'APA 7',
     sources: '5',
-    length: search.slides !== undefined
-      ? { unit: 'slides', amount: String(search.slides) }
-      : search.words !== undefined
-        ? { unit: 'words', amount: String(search.words) }
-        : search.pages !== undefined
-          ? { unit: 'pages', amount: String(search.pages) }
-          : lengthForAssignment(search.type ?? 'Essay', { unit: 'pages', amount: '3' }),
+    length: initialOrderLength(search, startingType),
     deadline: search.deadline ?? '7d',
     extras: { speakerNotes: search.speakerNotes },
     instructions: '',
@@ -253,8 +266,9 @@ function OrderPage() {
   const length = quoteLength(form.length)
   const software = selectedSoftware(form.software)
   const quote = estimatePrice({ ...form, ...length, software, discountPercent: discount?.percent })
-  const unitPrice = quote.slideCount === undefined ? quote.perPage : quote.perSlide
-  const validLength = parseOrderLength(form.length.amount, form.length.unit) !== undefined
+  const primaryLengthError = lengthError(form.length)
+  const extraLengthError = form.length.additional && lengthError(form.length.additional, true)
+  const validLength = !primaryLengthError && !extraLengthError
   const belowMinimum = Boolean(discount && Math.round(quote.total * 100) < MIN_CHECKOUT_CENTS)
 
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
@@ -279,8 +293,10 @@ function OrderPage() {
       const softwareError = softwareSelectionError(form.software, form.softwareDetails)
       if (softwareError) e.software = softwareError
     }
-    if (s === 1 && !validLength)
-      e.length = `Enter 1 to ${maxOrderLength(form.length.unit).toLocaleString('en-US')} ${form.length.unit}.`
+    if (s === 1) {
+      if (primaryLengthError) e.length = primaryLengthError
+      if (extraLengthError) e.extraLength = extraLengthError
+    }
     if (s === 2 && form.instructions.trim().length < 20 && form.files.length === 0) {
       e.instructions = 'Add at least a sentence of instructions or upload your prompt'
     }
@@ -539,7 +555,7 @@ function OrderPage() {
                 quote={quote}
                 error={errors.length}
               />
-              {form.length.unit === 'slides' && (
+              {(form.length.unit === 'slides' || quote.slideCount !== undefined) && (
                 <SpeakerNotesField id="order-speaker-notes" checked={Boolean(form.extras.speakerNotes)}
                   onChange={(speakerNotes) => set('extras', { ...form.extras, speakerNotes })} />
               )}
@@ -727,10 +743,16 @@ function OrderPage() {
             <h2 className="text-lg font-semibold">Order summary</h2>
             <dl className="mt-4 space-y-2 text-sm">
               <Row label="Service" value={orderServices[form.service].label} />
-              {validLength && (
+              {validLength && quote.pages > 0 && (
                 <Row
-                  label={`${formatOrderLength(quote.pages, null, quote.slideCount)} × ${formatUSD(unitPrice)}`}
-                  value={formatUSD(quote.base)}
+                  label={`${formatOrderLength(quote.pages)} × ${formatUSD(quote.perPage)}`}
+                  value={formatUSD(quote.pageBase)}
+                />
+              )}
+              {validLength && quote.slideCount !== undefined && (
+                <Row
+                  label={`${formatOrderLength(0, null, quote.slideCount)} × ${formatUSD(quote.perSlide)}`}
+                  value={formatUSD(quote.slideBase)}
                 />
               )}
               {quote.extras > 0 && <Row label="Extras" value={formatUSD(quote.extras)} />}
@@ -743,7 +765,7 @@ function OrderPage() {
             </dl>
             <div className="mt-4 flex items-baseline justify-between border-t pt-4">
               <span className="font-medium">Total</span>
-              <span className="font-display text-3xl font-semibold tabular-nums">{validLength && !belowMinimum ? formatUSD(quote.total) : '—'}</span>
+              <span className="font-display text-3xl font-semibold tabular-nums" aria-live="polite">{validLength && !belowMinimum ? formatUSD(quote.total) : '—'}</span>
             </div>
             <div className="mt-4 space-y-2 border-t pt-4">
               <DiscountCodeField id="order-discount" discount={discount} onChange={setDiscount} initialCode={search.discount} disabled={busy} />

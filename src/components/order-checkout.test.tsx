@@ -96,7 +96,10 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-async function reviewOrder(files: File[] = []) {
+async function reviewOrder(
+  files: File[] = [],
+  setLength?: (user: ReturnType<typeof userEvent.setup>) => Promise<void>,
+) {
   const user = userEvent.setup();
   render(<OrderPage />);
   await user.click(screen.getByRole("combobox", { name: "Subject" }));
@@ -106,6 +109,7 @@ async function reviewOrder(files: File[] = []) {
     "Demo checkout order",
   );
   await user.click(screen.getByRole("button", { name: "Continue" }));
+  await setLength?.(user);
   await user.click(screen.getByRole("button", { name: "Continue" }));
   await user.type(
     screen.getByLabelText("Paper instructions"),
@@ -213,4 +217,34 @@ it("passes the code from the order summary to the server when saving", async () 
   expect(stubs.createOrder).toHaveBeenCalledWith({
     data: expect.objectContaining({ discountCode: "SAVE10" }),
   });
+});
+
+it("quotes and saves pages, slides, and speaker notes in one order", async () => {
+  const user = await reviewOrder([], async (customer) => {
+    const pages = screen.getByRole("spinbutton", { name: "Number of pages" });
+    await customer.clear(pages);
+    await customer.type(pages, "3");
+    await customer.type(
+      screen.getByRole("spinbutton", { name: "Number of slides (optional)" }),
+      "7",
+    );
+    await customer.click(
+      screen.getByRole("checkbox", { name: /Speaker notes/ }),
+    );
+  });
+  expect(screen.getByText("3 pages + 7 slides")).toBeInTheDocument();
+  expect(screen.getByText("3 pages × $8.96")).toBeInTheDocument();
+  expect(screen.getByText("7 slides × $6.61")).toBeInTheDocument();
+  expect(screen.getByText("$83.15")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Save and pay later" }));
+  await screen.findByRole("heading", { name: `Order ${code} saved` });
+  expect(stubs.createOrder).toHaveBeenCalledWith({
+    data: expect.objectContaining({
+      type: "Essay",
+      pages: 3,
+      slideCount: 7,
+      extras: expect.objectContaining({ speakerNotes: true }),
+    }),
+  });
+  expect(stubs.createOrder).toHaveBeenCalledTimes(1);
 });
