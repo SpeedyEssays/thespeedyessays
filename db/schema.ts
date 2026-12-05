@@ -25,7 +25,7 @@ import type { WalletEntryKind } from '../src/lib/wallet'
 import type { WriterFinanceKind, WriterPayoutStatus } from '../src/lib/writer-finance'
 import type { WriterApplicationKind, WriterIdentityKind } from '../src/lib/writer-application'
 import type { WriterVerificationEvidenceKind, WriterVerificationReason, WriterVerificationStatus } from '../src/lib/writer-verification'
-import type { WriterChannel, WriterDecision, WriterFileKind, WriterPayoutMethod, WriterRejectionReason, WriterStatus, WriterTicketCategory } from '../src/lib/writers'
+import type { WriterChannel, WriterDecision, WriterFileKind, WriterPayoutMethod, WriterRejectionReason, WriterStatus, WriterTicketCategory, WriterTier } from '../src/lib/writers'
 
 // Orders placed by signed-in clients. Price is recomputed on the server from
 // src/lib/pricing.ts and stored in cents.
@@ -413,6 +413,7 @@ export const writerProfiles = pgTable.withRLS('writer_profiles', {
   userId: text('user_id').primaryKey(),
   name: text().notNull(),
   status: text().$type<WriterStatus>().notNull().default('pending'),
+  tier: text().$type<WriterTier>().notNull().default('beginner'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   phone: text(),
   phoneCountry: text('phone_country'),
@@ -420,6 +421,7 @@ export const writerProfiles = pgTable.withRLS('writer_profiles', {
   announcementsReadAt: timestamp('announcements_read_at', { withTimezone: true }),
 }, (t) => [
   check('writer_profiles_status_valid', sql`${t.status} in ('pending','active','restricted','blocked')`),
+  check('writer_profiles_tier_valid', sql`${t.tier} in ('beginner','intermediate','advanced','expert')`),
 ])
 
 export const writerPresence = pgTable.withRLS('writer_presence', {
@@ -541,6 +543,7 @@ export const writerAssignments = pgTable.withRLS('writer_assignments', {
   writerId: text('writer_id').notNull().references(() => writerProfiles.userId),
   assignedBy: text('assigned_by').notNull(),
   feeCents: integer('fee_cents').notNull(),
+  sharePercent: integer('share_percent').notNull().default(40),
   feeIncreaseCents: integer('fee_increase_cents').notNull().default(0),
   dueAt: timestamp('due_at', { withTimezone: true }).notNull(),
   assignedAt: timestamp('assigned_at', { withTimezone: true }).notNull().defaultNow(),
@@ -554,6 +557,7 @@ export const writerAssignments = pgTable.withRLS('writer_assignments', {
   index('writer_assignments_by_writer').on(t.writerId, t.assignedAt.desc()),
   index('writer_assignments_open_deadline_idx').on(t.dueAt).where(sql`${t.releasedAt} is null and ${t.decision} = 'accepted'`),
   check('writer_assignments_fee_valid', sql`${t.feeCents} >= 0`),
+  check('writer_assignments_share_percent_valid', sql`${t.sharePercent} in (40,45,50,55)`),
   check('writer_assignments_fee_increase_valid', sql`${t.feeIncreaseCents} >= 0`),
 ])
 

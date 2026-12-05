@@ -52,6 +52,8 @@ import {
   writerFileKinds,
   writerRating30,
   writerRejectionReasons,
+  writerTierDetails,
+  type WriterTier,
 } from "./writers";
 import {
   assignedWriterMaterials,
@@ -109,6 +111,7 @@ export const getWriterWorkspace = createServerFn({ method: "GET" })
       phoneCountry: profile?.phoneCountry ?? null,
       writerNumber: profile?.writerNumber ?? null,
       status: profile?.status ?? ("pending" as const),
+      tier: profile?.tier ?? ("beginner" as const),
     };
     if (account.status !== "active") return { account, work: null };
 
@@ -210,7 +213,7 @@ export const getWriterWorkspace = createServerFn({ method: "GET" })
     const applied: typeof market = [];
     for (const { appliedAt, ...order } of openOrders) {
       const list = appliedAt ? applied : market;
-      list.push(writerOrderSummary(order, now));
+      list.push(writerOrderSummary(order, now, account.tier));
     }
     return {
       account,
@@ -218,7 +221,13 @@ export const getWriterWorkspace = createServerFn({ method: "GET" })
         market,
         applied,
         assigned: jobs.map(({ order, assignment, submitted }) =>
-          writerOrderSummary(order, now, assignment, Boolean(submitted)),
+          writerOrderSummary(
+            order,
+            now,
+            account.tier,
+            assignment,
+            Boolean(submitted),
+          ),
         ),
         balanceCents,
         deliveredCents: totals?.delivered ?? 0,
@@ -247,7 +256,7 @@ export const getWriterWorkOrder = createServerFn({ method: "GET" })
   .validator(orderInput)
   .handler(async ({ data, context }) => {
     const db = getDb();
-    await ensureActiveWriter(db, context.user.id);
+    const profile = await ensureActiveWriter(db, context.user.id);
     const order = await readOrderByCode(db, data.code);
     const assignment = await findLiveAssignment(db, order.id);
     const now = new Date();
@@ -284,7 +293,13 @@ export const getWriterWorkOrder = createServerFn({ method: "GET" })
         file.kind === "final" && (!revisionStart || file.at >= revisionStart),
     );
     return {
-      ...writerOrderSummary(order, now, assignment ?? undefined, submitted),
+      ...writerOrderSummary(
+        order,
+        now,
+        profile.tier,
+        assignment ?? undefined,
+        submitted,
+      ),
       applied: applied.length > 0,
       submitted,
       brief: {
@@ -340,7 +355,7 @@ export const assignWriterOrder = createServerFn({ method: "POST" })
       const now = new Date();
       if (!writableWriterOrder(order.status))
         throw new Error("This order is closed to writer assignments.");
-      await ensureActiveWriter(tx, data.writerId, true);
+      const profile = await ensureActiveWriter(tx, data.writerId, true);
       const [writer] = await activeWriterAccounts(tx, data.writerId);
       if (!writer) throw new Error("Choose an approved writer account.");
       const [assignment] = await tx
@@ -349,7 +364,8 @@ export const assignWriterOrder = createServerFn({ method: "POST" })
           writerId: writer.id,
           orderId: order.id,
           assignedBy: context.user.id,
-          feeCents: writerFeeCents(order.priceCents),
+          feeCents: writerFeeCents(order.priceCents, profile.tier),
+          sharePercent: writerTierDetails[profile.tier].sharePercent,
           dueAt: assignedWriterDeadline(customerDeadline(order), now),
           assignedAt: now,
           decision: "offered",
@@ -935,6 +951,7 @@ export const getStaffWriterOrder = createServerFn({ method: "GET" })
             writerId: writerProfiles.userId,
             name: writerProfiles.name,
             status: writerProfiles.status,
+            tier: writerProfiles.tier,
           })
           .from(writerApplications)
           .innerJoin(
@@ -1028,16 +1045,17 @@ export const getStaffWriterOrder = createServerFn({ method: "GET" })
     return {
       applications: applications.map((writer) => ({
         ...writer,
+        offerCents: writerFeeCents(order.priceCents, writer.tier),
         workload: workloads.get(writer.writerId) ?? noOpenOrders,
       })),
       eligibleWriters: eligibleWriters.map((writer) => ({
         ...writer,
+        offerCents: writerFeeCents(order.priceCents, writer.tier),
         workload: workloads.get(writer.id) ?? noOpenOrders,
       })),
       assignmentIssue,
       overdue: !assignmentIssue && customerDeadline(order) <= now,
       paid: Boolean(order.paidAt),
-      offerCents: writerFeeCents(order.priceCents),
       releaseAllowed:
         order.status !== "completed" && order.status !== "approved",
       assigned: assignment
@@ -1073,8 +1091,9 @@ async function activeWriterAccounts(db: WriterDb, writerId?: string) {
     id: string;
     name: string;
     email: string;
+    tier: WriterTier;
   }>(sql`
-    select w.user_id as id, w.name, a.email
+    select w.user_id as id, w.name, a.email, w.tier
     from public.writer_profiles w join auth.users a on a.id::text = w.user_id
     where w.status = 'active' and a.deleted_at is null
       and a.email_confirmed_at is not null and a.raw_app_meta_data->'roles' ? 'writer'

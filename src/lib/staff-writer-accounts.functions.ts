@@ -27,7 +27,13 @@ import {
 } from "./writer-gmail.server";
 import type { WriterVerificationStatus } from "./writer-verification";
 import { normalizeWriterPhone } from "./writer-phone";
-import { writerStatuses, type WriterStatus } from "./writers";
+import {
+  writerPromotionOptions,
+  writerStatuses,
+  writerTiers,
+  type WriterStatus,
+  type WriterTier,
+} from "./writers";
 
 type DecisionEmail = {
   decision: WriterEmailDecision;
@@ -45,6 +51,7 @@ export const listStaffWriters = createServerFn({ method: "GET" })
       writerNumber: number;
       email: string;
       status: WriterStatus;
+      tier: WriterTier;
       verified: boolean;
       online: boolean;
       verificationStatus: WriterVerificationStatus | null;
@@ -60,7 +67,7 @@ export const listStaffWriters = createServerFn({ method: "GET" })
       decisionEmailUncertainSince: Date | null;
       decisionEmailFailure: string | null;
     }>(sql`
-      select w.user_id as id, w.name, w.phone, w.writer_number as "writerNumber", a.email, w.status,
+      select w.user_id as id, w.name, w.phone, w.writer_number as "writerNumber", a.email, w.status, w.tier,
         a.email_confirmed_at is not null as verified, v.status as "verificationStatus",
         coalesce(p.last_seen_at >= now() - interval '90 seconds', false)
           and w.status <> 'blocked' and a.email_confirmed_at is not null
@@ -186,6 +193,44 @@ export const editStaffWriterProfile = createServerFn({ method: "POST" })
       )
       .returning({ id: writerProfiles.userId });
     if (!writer) throw new Error("This writer account is unavailable.");
+  });
+
+export const promoteStaffWriter = createServerFn({ method: "POST" })
+  .middleware([requireStaffManager])
+  .validator(
+    z
+      .object({
+        writerId: z.uuid(),
+        currentTier: z.enum(writerTiers),
+        tier: z.enum(writerTiers),
+      })
+      .refine(
+        ({ currentTier, tier }) =>
+          writerPromotionOptions(currentTier).includes(tier),
+        { message: "Choose a higher writer level.", path: ["tier"] },
+      ),
+  )
+  .handler(async ({ data }) => {
+    const [writer] = await getDb()
+      .update(writerProfiles)
+      .set({ tier: data.tier })
+      .where(
+        and(
+          eq(writerProfiles.userId, data.writerId),
+          eq(writerProfiles.tier, data.currentTier),
+          sql`exists (
+            select 1 from auth.users a where a.id = ${data.writerId}::uuid
+              and a.deleted_at is null and a.raw_app_meta_data->'roles' ? 'writer'
+              and not (a.raw_app_meta_data->'roles' ? 'admin')
+          )`,
+        ),
+      )
+      .returning({ tier: writerProfiles.tier });
+    if (!writer)
+      throw new Error(
+        "The writer’s level changed or the account is unavailable. Refresh and try again.",
+      );
+    return writer;
   });
 
 export const changeWriterStatus = createServerFn({ method: "POST" })

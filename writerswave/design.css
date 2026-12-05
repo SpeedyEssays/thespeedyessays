@@ -646,23 +646,37 @@
   color: #a1243c;
 }
 
+.ww-account-tier {
+  padding-inline: 0.35rem;
+  border-radius: 0.3rem;
+  background: #f0eaf8;
+  color: #544078;
+  font-weight: 700;
+}
+
 .ww-account-metrics {
   grid-area: metrics;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   min-width: 0;
-  border: 1px solid #e2dbf1;
+  border: 1px solid #dbdfe7;
   border-radius: 0.7rem;
-  background: #f5f1fc;
+  background: linear-gradient(90deg, #e9f6ef 50%, #f2edfa 50%);
 }
 
 .ww-account-metric {
+  --ww-metric-label: #2f5947;
+  --ww-metric-value: #124933;
+  --ww-metric-icon: #307158;
   min-width: 0;
   padding: 0.35rem clamp(0.55rem, 1.2vw, 0.8rem) 0.4rem;
 }
 
 .ww-account-metric + .ww-account-metric {
-  border-left: 1px solid #e2dbf1;
+  --ww-metric-label: #57476f;
+  --ww-metric-value: #473072;
+  --ww-metric-icon: #6b4e9b;
+  border-left: 1px solid #dbdfe7;
 }
 
 .ww-account-metric dt,
@@ -674,21 +688,21 @@
 
 .ww-account-metric dt {
   margin-bottom: 0.15rem;
-  color: #534865;
+  color: var(--ww-metric-label);
   font-size: 0.8125rem;
   font-weight: 600;
 }
 
 .ww-account-metric svg {
   flex: none;
-  color: #5f469e;
+  color: var(--ww-metric-icon);
 }
 
 .ww-account-metric a {
   width: fit-content;
   max-width: 100%;
   min-height: 1.65rem;
-  color: #342363;
+  color: var(--ww-metric-value);
   font-size: clamp(0.9375rem, 1.5vw, 1.0625rem);
   font-weight: 700;
   font-variant-numeric: tabular-nums;

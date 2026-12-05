@@ -34,6 +34,7 @@ import {
   writerOrderTab,
   writerTurnaroundMs,
   type WriterChannel,
+  type WriterTier,
 } from "./writers";
 
 export type WriterDb = Pick<
@@ -209,6 +210,7 @@ export const writerOrderSummaryFields = {
 export function writerOrderSummary(
   order: Pick<WriterOrder, keyof typeof writerOrderSummaryFields>,
   now: Date,
+  tier: WriterTier,
   assignment?: Assignment,
   submitted = false,
 ) {
@@ -224,7 +226,7 @@ export function writerOrderSummary(
     slideCount: order.slideCount,
     feeCents: assignment
       ? assignment.feeCents + assignment.feeIncreaseCents
-      : writerFeeCents(order.priceCents),
+      : writerFeeCents(order.priceCents, tier),
     turnaroundMs: assignment ? null : writerTurnaroundMs(deadline, now),
     assignmentId: assignment?.id ?? null,
     stage: assignment

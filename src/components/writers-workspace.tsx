@@ -359,6 +359,7 @@ export function WritersWorkspace({
           name={workspace.account.name}
           writerNumber={workspace.account.writerNumber}
           status={workspace.account.status}
+          tier={workspace.account.tier}
           balanceCents={work.balanceCents}
           rating={work.rating30.average}
         />

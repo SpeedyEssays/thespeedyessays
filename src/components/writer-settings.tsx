@@ -37,6 +37,8 @@ import {
 } from "@/lib/writer-services.functions";
 import {
   writerDisplayId,
+  writerTierDetails,
+  type WriterTier,
   writerPayoutLabels,
   writerPayoutMethods,
   type WriterPayoutMethod,
@@ -278,6 +280,7 @@ export function WriterProfile({
     phone: string;
     phoneCountry: string | null;
     writerNumber: number | null;
+    tier: WriterTier;
   };
   onChange: () => void;
 }) {
@@ -358,6 +361,12 @@ export function WriterProfile({
                 <strong>{writerDisplayId(account.writerNumber)}</strong>
               </p>
             )}
+            <p className="text-sm text-slate-700">
+              <strong>{writerTierDetails[account.tier].label}</strong>
+              {" · "}
+              {writerTierDetails[account.tier].sharePercent}% share on new
+              assignments
+            </p>
             {account.email && (
               <p className="flex items-center gap-2 text-sm text-slate-700">
                 <Mail className="size-4 shrink-0" aria-hidden="true" />

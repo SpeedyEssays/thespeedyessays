@@ -27,7 +27,11 @@ import {
   reviewWriterExtension,
 } from "@/lib/writers.functions";
 import { writerExtensionOptions } from "@/lib/writer-extension";
-import { writerRejectionLabels, type WriterFileKind } from "@/lib/writers";
+import {
+  writerRejectionLabels,
+  writerTierDetails,
+  type WriterFileKind,
+} from "@/lib/writers";
 
 export type StaffWriterSection = "submissions" | "messages" | "extensions";
 
@@ -433,14 +437,9 @@ export function StaffWriterOrder({
           </>
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="font-medium">
-                {formatUSD(data.offerCents / 100)} writer price
-              </span>
-              {!data.paid && (
-                <Badge variant="outline">Order awaiting payment</Badge>
-              )}
-            </div>
+            {!data.paid && (
+              <Badge variant="outline">Order awaiting payment</Badge>
+            )}
             {data.overdue && (
               <p className="text-sm font-medium text-red-700">
                 This order is overdue. Its current deadline will carry over to
@@ -501,6 +500,10 @@ export function StaffWriterOrder({
                 {selectedAccount && (
                   <div role="status" className="flex flex-wrap gap-2">
                     <Badge variant="secondary">
+                      {writerTierDetails[selectedAccount.tier].label} ·{" "}
+                      {formatUSD(selectedAccount.offerCents / 100)}
+                    </Badge>
+                    <Badge variant="secondary">
                       {selectedAccount.workload.inProgress} in progress
                     </Badge>
                     <Badge variant="outline">
@@ -538,6 +541,7 @@ export function StaffWriterOrder({
                       <TableHead scope="col" className="text-center">
                         On revision
                       </TableHead>
+                      <TableHead scope="col">Offer price</TableHead>
                       <TableHead scope="col" className="pr-3 text-right">
                         Action
                       </TableHead>
@@ -557,6 +561,14 @@ export function StaffWriterOrder({
                         </TableCell>
                         <TableCell className="text-center tabular-nums">
                           {writer.workload.onRevision}
+                        </TableCell>
+                        <TableCell>
+                          <p className="font-medium tabular-nums">
+                            {formatUSD(writer.offerCents / 100)}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {writerTierDetails[writer.tier].label}
+                          </p>
                         </TableCell>
                         <TableCell className="pr-3 text-right">
                           <Button

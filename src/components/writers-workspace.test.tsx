@@ -34,6 +34,7 @@ const initial: Awaited<ReturnType<typeof getWriterWorkspace>> = {
     phoneCountry: null,
     writerNumber: 40021,
     status: "active",
+    tier: "advanced",
   },
   work: {
     market: [
@@ -87,6 +88,7 @@ it("shows Rating 30 in the header and navigates the Writing Guide above Legal", 
   expect(within(header).getByText("Welcome, Taylor Reed")).toBeInTheDocument();
   expect(within(header).getByText("Writer ID WW-40021")).toBeInTheDocument();
   expect(within(header).getByText("Active")).toBeInTheDocument();
+  expect(within(header).getByText("Advanced")).toBeInTheDocument();
   expect(
     within(header).getByRole("link", { name: /USD\s83\.00/ }),
   ).toBeInTheDocument();

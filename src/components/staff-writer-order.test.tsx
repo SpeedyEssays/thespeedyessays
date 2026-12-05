@@ -21,18 +21,24 @@ it("shows applicant workloads together and the selected writer's workload before
     writerId: "applicant",
     name: "Sample Applicant",
     status: "active",
+    tier: "intermediate",
+    offerCents: 2_250,
     workload: { inProgress: 2, onRevision: 0 },
   };
   const secondApplicant = {
     writerId: "another-applicant",
     name: "Second Applicant",
     status: "active",
+    tier: "beginner",
+    offerCents: 2_000,
     workload: { inProgress: 0, onRevision: 1 },
   };
   const directWriter = {
     id: "direct-writer",
     name: "Direct Writer",
     email: "writer@example.test",
+    tier: "expert",
+    offerCents: 2_750,
     workload: { inProgress: 3, onRevision: 1 },
   };
   actions.getStaffWriterOrder.mockResolvedValue({
@@ -40,7 +46,6 @@ it("shows applicant workloads together and the selected writer's workload before
     assignmentIssue: null,
     paid: true,
     overdue: false,
-    offerCents: 2_000,
     applications: [applicant, secondApplicant],
     eligibleWriters: [
       { ...applicant, id: applicant.writerId, email: "applicant@example.test" },
@@ -75,6 +80,7 @@ it("shows applicant workloads together and the selected writer's workload before
   expect(
     within(applicantRow).getByRole("cell", { name: "0" }),
   ).toBeInTheDocument();
+  expect(within(applicantRow).getByText("$22.50")).toBeInTheDocument();
   const secondRow = within(table)
     .getByRole("rowheader", { name: "Second Applicant" })
     .closest("tr")!;
@@ -90,6 +96,7 @@ it("shows applicant workloads together and the selected writer's workload before
   await user.selectOptions(picker, directWriter.id);
   expect(screen.getByText("3 in progress")).toBeInTheDocument();
   expect(screen.getByText("1 on revision")).toBeInTheDocument();
+  expect(screen.getByText("Expert · $27.50")).toBeInTheDocument();
   expect(actions.assignWriterOrder).not.toHaveBeenCalled();
   await user.click(offer);
   expect(actions.assignWriterOrder).toHaveBeenCalledWith({

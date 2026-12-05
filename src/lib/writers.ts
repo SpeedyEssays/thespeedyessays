@@ -10,6 +10,28 @@ export const writerStatuses = [
 export type WriterStatus = (typeof writerStatuses)[number];
 export type WriterDecision = "offered" | "accepted" | "rejected";
 
+export const writerTiers = [
+  "beginner",
+  "intermediate",
+  "advanced",
+  "expert",
+] as const;
+export type WriterTier = (typeof writerTiers)[number];
+
+export const writerTierDetails = {
+  beginner: { label: "Beginner", sharePercent: 40 },
+  intermediate: { label: "Intermediate", sharePercent: 45 },
+  advanced: { label: "Advanced", sharePercent: 50 },
+  expert: { label: "Expert", sharePercent: 55 },
+} as const satisfies Record<
+  WriterTier,
+  { label: string; sharePercent: number }
+>;
+
+export function writerPromotionOptions(tier: WriterTier) {
+  return writerTiers.slice(writerTiers.indexOf(tier) + 1);
+}
+
 export const writerRejectionReasons = [
   "complexity",
   "deadline",
@@ -118,8 +140,10 @@ export const writerOrderTabLabels = {
 } as const;
 export type WriterOrderTab = keyof typeof writerOrderTabLabels;
 
-export function writerFeeCents(orderPriceCents: number) {
-  return Math.round((orderPriceCents * 2) / 5);
+export function writerFeeCents(orderPriceCents: number, tier: WriterTier) {
+  return Math.round(
+    (orderPriceCents * writerTierDetails[tier].sharePercent) / 100,
+  );
 }
 
 export function writerCustomerChatOpen(orderStatus: string) {

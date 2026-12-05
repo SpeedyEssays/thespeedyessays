@@ -1,7 +1,12 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, Star, Wallet } from "lucide-react";
 import { SignOut } from "@/components/sign-out";
-import { writerDisplayId, type WriterStatus } from "@/lib/writers";
+import {
+  writerDisplayId,
+  writerTierDetails,
+  type WriterStatus,
+  type WriterTier,
+} from "@/lib/writers";
 
 const statusLabels: Record<WriterStatus, string> = {
   active: "Active",
@@ -19,12 +24,14 @@ export function WriterDashboardBar({
   name,
   writerNumber,
   status,
+  tier,
   balanceCents,
   rating,
 }: {
   name: string;
   writerNumber: number | null;
   status: WriterStatus;
+  tier: WriterTier;
   balanceCents: number;
   rating: number | null;
 }) {
@@ -55,6 +62,13 @@ export function WriterDashboardBar({
             <span className="ww-account-status" data-status={status}>
               <span className="sr-only">Account status </span>
               {statusLabels[status]}
+            </span>
+            <span
+              className="ww-account-tier"
+              title={`${writerTierDetails[tier].sharePercent}% on new assignments`}
+            >
+              <span className="sr-only">Writer level </span>
+              {writerTierDetails[tier].label}
             </span>
           </span>
         </span>

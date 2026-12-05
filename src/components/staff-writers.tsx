@@ -38,6 +38,7 @@ import {
   changeWriterStatus,
   editStaffWriterProfile,
   listStaffWriters,
+  promoteStaffWriter,
   retryWriterDecisionEmail,
 } from "@/lib/staff-writer-accounts.functions";
 import { getWriterAssessmentForStaff } from "@/lib/writer-assessment.functions";
@@ -54,7 +55,13 @@ import {
   writerDecisionEmailIssue,
   type WriterBlockReason,
 } from "@/lib/writer-decision-email";
-import { writerDisplayId } from "@/lib/writers";
+import {
+  writerDisplayId,
+  writerPromotionOptions,
+  writerTierDetails,
+  writerTiers,
+  type WriterTier,
+} from "@/lib/writers";
 import type { AdminOrderView } from "@/lib/orders";
 
 type Writer = Awaited<ReturnType<typeof listStaffWriters>>[number];
@@ -115,9 +122,11 @@ export function StaffWriters({
   const { data, error, refresh } = useInboxData(listStaffWriters, 15_000);
   const [search, setSearch] = useState("");
   const [onlineOnly, setOnlineOnly] = useState(false);
+  const [levelFilter, setLevelFilter] = useState<WriterTier | "">("");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Writer | null>(null);
   const [editing, setEditing] = useState<Writer | null>(null);
+  const [promoting, setPromoting] = useState<Writer | null>(null);
   const [archive, setArchive] = useState<Writer | null>(null);
   const [tab, setTab] = useState("activity");
   const [managerThreadId, setManagerThreadId] = useState<string>();
@@ -134,6 +143,7 @@ export function StaffWriters({
     data?.filter(
       (writer) =>
         (!onlineOnly || (writer.online && !error)) &&
+        (!levelFilter || writer.tier === levelFilter) &&
         [writer.name, writer.email, writerDisplayId(writer.writerNumber)]
           .join(" ")
           .toLowerCase()
@@ -299,6 +309,24 @@ export function StaffWriters({
                 }}
               />
             </label>
+            <label className="grid gap-1 text-sm font-medium">
+              Writer level
+              <select
+                className="h-9 rounded-md border bg-background px-2"
+                value={levelFilter}
+                onChange={(event) => {
+                  setLevelFilter(event.target.value as WriterTier | "");
+                  setPage(1);
+                }}
+              >
+                <option value="">All levels</option>
+                {writerTiers.map((tier) => (
+                  <option key={tier} value={tier}>
+                    {writerTierDetails[tier].label}
+                  </option>
+                ))}
+              </select>
+            </label>
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
@@ -349,7 +377,7 @@ export function StaffWriters({
                         colSpan={5}
                         className="p-6 text-center text-muted-foreground"
                       >
-                        {onlineOnly && !query && !error
+                        {onlineOnly && !query && !levelFilter && !error
                           ? "No writers are online right now."
                           : "No matching writer accounts."}
                       </TableCell>
@@ -404,6 +432,10 @@ export function StaffWriters({
                                 ? "Verification required"
                                 : writer.status}
                           </Badge>
+                          <p className="mt-1 text-xs font-medium">
+                            {writerTierDetails[writer.tier].label} ·{" "}
+                            {writerTierDetails[writer.tier].sharePercent}%
+                          </p>
                           {writer.status === "restricted" &&
                             writer.verificationStatus === "submitted" && (
                               <p className="mt-1 text-xs text-emerald-800">
@@ -440,6 +472,19 @@ export function StaffWriters({
                             >
                               <Pencil aria-hidden="true" /> Edit profile
                             </Button>
+                            {canManageStaff &&
+                              writerPromotionOptions(writer.tier).length >
+                                0 && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={busy}
+                                  onClick={() => setPromoting(writer)}
+                                >
+                                  Promote writer
+                                </Button>
+                              )}
                             {writer.status === "active" && (
                               <Button
                                 type="button"
@@ -594,6 +639,16 @@ export function StaffWriters({
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
+            refresh();
+          }}
+        />
+      )}
+      {canManageStaff && promoting && (
+        <WriterPromotionDialog
+          writer={promoting}
+          onClose={() => setPromoting(null)}
+          onSaved={() => {
+            setPromoting(null);
             refresh();
           }}
         />
@@ -870,6 +925,104 @@ function ApplicationReview({
         )}
       </DialogFooter>
     </>
+  );
+}
+
+function WriterPromotionDialog({
+  writer,
+  onClose,
+  onSaved,
+}: {
+  writer: Writer;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [tier, setTier] = useState<WriterTier | "">("");
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState("");
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!tier || saving) return;
+    setSaving(true);
+    setProblem("");
+    try {
+      const result = await promoteStaffWriter({
+        data: { writerId: writer.id, currentTier: writer.tier, tier },
+      });
+      toast.success(
+        `${writer.name} promoted to ${writerTierDetails[result.tier].label}.`,
+      );
+      onSaved();
+    } catch (failure) {
+      setProblem(
+        failure instanceof Error
+          ? failure.message
+          : "Couldn’t promote this writer.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !saving) onClose();
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Promote {writer.name}</DialogTitle>
+          <DialogDescription>
+            Current level {writerTierDetails[writer.tier].label} (
+            {writerTierDetails[writer.tier].sharePercent}%). The new rate
+            applies to future assignment offers.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={save} className="space-y-4">
+          <label className="grid gap-1.5 text-sm font-semibold">
+            New writer level
+            <select
+              className="h-10 rounded-md border bg-background px-3 font-normal"
+              value={tier}
+              onChange={(event) =>
+                setTier(event.target.value as WriterTier | "")
+              }
+              disabled={saving}
+              required
+            >
+              <option value="">Choose a higher level</option>
+              {writerPromotionOptions(writer.tier).map((option) => (
+                <option key={option} value={option}>
+                  {writerTierDetails[option].label} ·{" "}
+                  {writerTierDetails[option].sharePercent}%
+                </option>
+              ))}
+            </select>
+          </label>
+          {problem && (
+            <p role="alert" className="text-sm text-destructive">
+              {problem}
+            </p>
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={saving}
+              onClick={onClose}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={saving || !tier}>
+              {saving ? "Promoting…" : "Promote writer"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 

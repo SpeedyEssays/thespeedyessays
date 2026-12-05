@@ -3,6 +3,7 @@ import {
   requireAdmin,
   requireCustomer,
   requirePortalSession,
+  requireStaffManager,
   requireUser,
   requireWriter,
   requireWriterAccount,
@@ -67,6 +68,20 @@ it("rejects a signed-in customer at the staff server boundary", async () => {
     requireAdmin.options.server?.({ next } as never),
   ).rejects.toThrow(customerAccountOnly);
   expect(next).not.toHaveBeenCalled();
+});
+
+it("requires the Staff Manager role for manager actions", async () => {
+  const next = vi.fn();
+  vi.mocked(readPortalSession).mockResolvedValue({ user: staff });
+  await expect(
+    requireStaffManager.options.server?.({ next } as never),
+  ).rejects.toThrow("Only the site owner");
+  expect(next).not.toHaveBeenCalled();
+
+  const manager = { ...staff, canManageStaff: true };
+  vi.mocked(readPortalSession).mockResolvedValue({ user: manager });
+  await requireStaffManager.options.server?.({ next } as never);
+  expect(next).toHaveBeenCalledWith({ context: { user: manager } });
 });
 
 it("blocks current staff actions when the account is locked", async () => {
