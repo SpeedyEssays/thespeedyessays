@@ -1,36 +1,65 @@
 import { createMiddleware, createServerFn } from '@tanstack/react-start'
-import { setResponseHeader } from '@tanstack/react-start/server'
-import { getUser, type User } from '@netlify/identity'
+import { readPortalSession, readSessionUser, type SessionUser } from './session.server'
+import { customerAccountOnly, sessionProblemText, staffAccountOnly, writerAccountOnly, writerVerificationRequired } from './portal-access'
 
-export type SessionUser = { id: string; name: string | null; email: string; isAdmin: boolean }
+export type { SessionUser } from './session.server'
 
-// Admins are assigned the `admin` role in the Netlify Identity dashboard.
-export function isAdmin(user: Pick<User, 'roles'> | null | undefined) {
-  return !!user?.roles?.includes('admin')
+export const getServerUser = createServerFn({ method: 'GET' }).handler(() => readSessionUser())
+export const getPortalSession = createServerFn({ method: 'GET' }).handler(() => readPortalSession())
+
+async function requireActiveSession(allowRestrictedWriter = false) {
+  const { user, problem } = await readPortalSession()
+  if (!user) throw new Error(sessionProblemText(problem ?? 'expired'))
+  if (!allowRestrictedWriter && user.writerStatus === 'restricted')
+    throw new Error(writerVerificationRequired)
+  return user
 }
 
-function toSessionUser(user: User): SessionUser {
-  return { id: user.id, name: user.name ?? null, email: user.email ?? '', isAdmin: isAdmin(user) }
-}
-
-export const getServerUser = createServerFn({ method: 'GET' }).handler(
-  async (): Promise<SessionUser | null> => {
-    setResponseHeader('Cache-Control', 'private, no-store')
-    const user = await getUser()
-    return user ? toSessionUser(user) : null
-  },
-)
-
-export const requireUser = createMiddleware({ type: 'function' }).server(async ({ next }) => {
-  setResponseHeader('Cache-Control', 'private, no-store')
-  const user = await getUser()
-  if (!user) throw new Error('Please sign in to continue.')
-  return next({ context: { user: toSessionUser(user) } })
+export const requirePortalSession = createMiddleware({ type: 'function' }).server(async ({ next }) => {
+  const user = await requireActiveSession(true)
+  return next({ context: { user } })
 })
 
+export const requireUser = createMiddleware({ type: 'function' }).server(async ({ next }) => {
+  const user = await requireActiveSession()
+  return next({ context: { user } })
+})
+
+export const requireCustomer = createMiddleware({ type: 'function' })
+  .middleware([requireUser])
+  .server(({ context, next }) => {
+    if (context.user.isAdmin) throw new Error(staffAccountOnly)
+    if (context.user.isWriter) throw new Error(writerAccountOnly)
+    return next()
+  })
+
 export const requireAdmin = createMiddleware({ type: 'function' }).server(async ({ next }) => {
-  setResponseHeader('Cache-Control', 'private, no-store')
-  const user = await getUser()
-  if (!user || !isAdmin(user)) throw new Error('Admin access required.')
-  return next({ context: { user: toSessionUser(user) } })
+  const user = await requireActiveSession()
+  if (user.isWriter) throw new Error(writerAccountOnly)
+  if (!user.isAdmin) throw new Error(customerAccountOnly)
+  return next({ context: { user } })
+})
+
+function verifyWriterRole(user: SessionUser) {
+  if (!user.isWriter || user.isAdmin) throw new Error('Sign in with a WritersWave account.')
+}
+
+export const requireWriterAccount = createMiddleware({ type: 'function' })
+  .middleware([requirePortalSession])
+  .server(({ context, next }) => {
+    verifyWriterRole(context.user)
+    return next()
+  })
+
+export const requireWriter = createMiddleware({ type: 'function' })
+  .middleware([requireUser])
+  .server(({ context, next }) => {
+    verifyWriterRole(context.user)
+    return next()
+  })
+
+export const requireStaffManager = createMiddleware({ type: 'function' }).server(async ({ next }) => {
+  const user = await requireActiveSession()
+  if (!user.canManageStaff) throw new Error('Only the site owner can manage staff access.')
+  return next({ context: { user } })
 })

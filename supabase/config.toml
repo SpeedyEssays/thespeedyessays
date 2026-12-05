@@ -1,0 +1,5 @@
+project_id = "speedyessays"
+
+[functions.writer-invitation]
+entrypoint = "./functions/writer-invitation/index.js"
+verify_jwt = true

@@ -2,6 +2,7 @@
   "name": "basic",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@11.25.0",
   "scripts": {
     "dev": "vite dev --port 3000",
     "build": "vite build",
@@ -10,7 +11,14 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:cloudflare": "vite build --mode cloudflare && node --experimental-strip-types scripts/prerender-public.mjs",
+    "deploy:cloudflare": "wrangler deploy",
+    "build:writerswave": "vite build --config writerswave/vite.config.ts --mode cloudflare && node scripts/prerender-writer-workspace.mjs",
+    "typecheck:writerswave": "tsc --noEmit --project writerswave/tsconfig.json",
+    "deploy:writerswave": "node scripts/deploy-writerswave.mjs",
+    "build:node": "vite build --mode cloudflare",
+    "start:node": "node scripts/start-node.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "5.9.1",
@@ -31,20 +39,29 @@
     "@radix-ui/react-switch": "1.4.1",
     "@radix-ui/react-tabs": "1.2.1",
     "@radix-ui/react-tooltip": "1.4.1",
+    "@supabase/ssr": "0.12.7",
+    "@supabase/supabase-js": "^2.98.0",
     "@tanstack/react-router": "1.170.44",
     "@tanstack/react-start": "1.169.1",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
+    "country-flag-emoji-polyfill": "0.1.10",
     "drizzle-orm": "1.0.0-beta.22",
+    "libphonenumber-js": "1.13.17",
     "lucide-react": "1.56.0",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "6.5.438",
+    "pg": "8.23.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-hook-form": "7.90.0",
     "sonner": "2.0.8",
+    "srvx": "0.11.22",
     "tailwind-merge": "3.7.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "1.70.1",
     "@eslint/js": "10.0.1",
     "@netlify/functions": "^6.0.2",
     "@netlify/vite-plugin-tanstack-start": "1.3.19",
@@ -53,6 +70,7 @@
     "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.6.8",
     "@types/node": "22.20.5",
+    "@types/pg": "^8.15.0",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
@@ -66,7 +84,8 @@
     "typescript": "6.0.3",
     "typescript-eslint": "8.71.2",
     "vite": "8.3.4",
-    "vitest": "5.0.4"
+    "vitest": "5.0.4",
+    "wrangler": "4.165.0"
   },
   "engines": {
     "node": "^22.13.0 || ^24.0.0 || >=26.0.0"
