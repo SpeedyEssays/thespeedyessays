@@ -254,6 +254,8 @@ export const getMyApprovedWriterDocuments = createServerFn({ method: "GET" })
   .middleware([requireWriter])
   .handler(({ context }) =>
     context.user.writerStatus === "active"
-      ? applicationDocuments(context.user.id)
+      ? applicationDocuments(context.user.id).then((documents) =>
+          documents.map(({ kind }) => ({ kind })),
+        )
       : [],
   );
