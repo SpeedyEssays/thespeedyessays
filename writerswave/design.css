@@ -567,7 +567,7 @@
   gap: 0.65rem clamp(0.55rem, 1.3vw, 1.1rem);
   padding: 0.7rem var(--ww-gutter);
   border-bottom: 1px solid var(--ww-border);
-  background: #fff;
+  background: #eef3f9;
 }
 
 .ww-account-profile {
