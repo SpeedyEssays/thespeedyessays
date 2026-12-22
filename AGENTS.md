@@ -2,6 +2,8 @@
 
 This document describes the project for developers and AI agents working on this codebase.
 
+On the `cloudflare-supabase` branch, follow the [production portal setup](README.md) for the deployed customer, staff, and WritersWave apps. The [original project plan](PLAN.md) and the Netlify notes below describe the initial preview.
+
 ## Project Overview
 
 SpeedyEssays — an academic writing marketplace (clients order custom papers; vetted writers fulfil them). Milestone 1, the product surface, is built with stubbed data. **Continue from [PLAN.md](PLAN.md)**: it lists the remaining milestones (database, auth, payments, messaging, writer portal, integrations) in order.

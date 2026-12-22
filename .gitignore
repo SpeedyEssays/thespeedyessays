@@ -4,3 +4,7 @@ dist/
 .env
 .env.*
 src/routeTree.gen.ts
+writerswave/routeTree.gen.ts
+
+.dev.vars*
+.wrangler/
