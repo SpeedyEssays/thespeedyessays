@@ -114,6 +114,9 @@ export async function serveWriterPrivateFile(key: string) {
   const user = await readSessionUser();
   if (!user || user.isAdmin === Boolean(user.isWriter)) return missing();
 
+  // Application documents are staff-only, even after writer approval.
+  if (scope === "application" && !user.isAdmin) return missing();
+
   const db = getDb();
   if (scope === "support") {
     const [report] = await db

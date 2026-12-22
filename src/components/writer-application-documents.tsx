@@ -93,7 +93,14 @@ export function ApprovedWriterApplicationDocuments() {
         </p>
       )}
       {Boolean(data?.length) && data && (
-        <WriterApplicationDocumentList documents={data} approved />
+        <ul className="divide-y rounded-xl border bg-white">
+          {data.map(({ kind }) => (
+            <li key={kind} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+              <span className="font-semibold">{writerApplicationLabels[kind]}</span>
+              <Badge className="bg-emerald-100 text-emerald-900">Approved</Badge>
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );
