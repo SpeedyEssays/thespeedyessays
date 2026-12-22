@@ -12,6 +12,9 @@ import {
 } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../../db";
+import { sendGmail } from "./gmail-sender.server";
+import { writerAccountMessage } from "./writer-account-email.server";
+import { getWriterGmailConnection, writerMailOrigin } from "./writer-gmail.server";
 import {
   orders,
   orderFeedback,
@@ -392,12 +395,12 @@ export const assignWriterOrder = createServerFn({ method: "POST" })
       tierRevision: z.number().int().nonnegative(),
     }),
   )
-  .handler(({ data, context }) =>
-    getDb().transaction(async (tx) => {
+  .handler(async ({ data, context }) => {
+    const result = await getDb().transaction(async (tx) => {
       const order = await readOrderByCode(tx, data.code, true);
       const current = await findLiveAssignment(tx, order.id);
       if (current?.writerId === data.writerId)
-        return { assignmentId: current.id };
+        return { assignmentId: current.id, notification: null };
       if (current)
         throw new Error("A writer is already assigned to this order.");
       const now = new Date();
@@ -424,9 +427,38 @@ export const assignWriterOrder = createServerFn({ method: "POST" })
           revisionStartedAt: order.status === "revision" ? now : null,
         })
         .returning();
-      return { assignmentId: assignment.id };
-    }),
-  );
+      return {
+        assignmentId: assignment.id,
+        notification: { name: writer.name, email: writer.email },
+      };
+    });
+    // Notify only after the new offer has committed; never roll back an offer for email failure.
+    if (result.notification) {
+      try {
+        const { config } = await getWriterGmailConnection();
+        if (config) {
+          const href = new URL("/account", writerMailOrigin());
+          href.searchParams.set("next", "/writers?view=messages");
+          const status = await sendGmail(config, writerAccountMessage({
+            id: "writer-assignment:" + result.assignmentId,
+            to: result.notification.email,
+            name: result.notification.name,
+            subject: "New assignment offer | " + data.code,
+            description: "Great news! Our Support Team has selected you for a new writing assignment. Order reference: " + data.code + ". Your next assignment awaits!",
+            action: { label: "Review & confirm assignment", href: href.href },
+            nextSteps: "Sign in to WritersWave, open Messages, review the order requirements, payment and deadline, then accept or decline the offer. We look forward to your excellent work.",
+            securityEmail: false,
+          }));
+          if (status !== "queued") console.warn("Writer assignment email delivery:", status);
+        } else {
+          console.warn("Writer assignment email: sender unavailable");
+        }
+      } catch {
+        console.warn("Writer assignment email delivery failed");
+      }
+    }
+    return { assignmentId: result.assignmentId };
+  });
 
 export const respondToWriterOffer = createServerFn({ method: "POST" })
   .middleware([requireWriter])
