@@ -104,7 +104,7 @@ export function WriterDashboardBar({
               title="Open feedback"
               className={rating === null ? "ww-rating-empty" : undefined}
             >
-              {rating === null ? "No ratings yet" : `${rating.toFixed(1)} / 5`}
+              {rating === null ? "No ratings yet" : `${Number(rating.toFixed(1))}/5`}
               <ArrowUpRight size={15} aria-hidden="true" />
             </Link>
           </dd>
