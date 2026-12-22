@@ -532,8 +532,8 @@ export const respondToWriterOffer = createServerFn({ method: "POST" })
 export const releaseWriterOrder = createServerFn({ method: "POST" })
   .middleware([requireAdmin])
   .validator(assignmentInput)
-  .handler(({ data }) =>
-    getDb().transaction(async (tx) => {
+  .handler(async ({ data }) => {
+    const notification = await getDb().transaction(async (tx) => {
       const { order, assignment } = await findWriterAssignment(
         tx,
         data.assignmentId,
@@ -541,7 +541,7 @@ export const releaseWriterOrder = createServerFn({ method: "POST" })
       );
       if (order.status === "completed" || order.status === "approved")
         throw new Error("This order has already been delivered.");
-      if (assignment.releasedAt) return;
+      if (assignment.releasedAt) return null;
       const now = new Date();
       await tx
         .update(writerAssignments)
@@ -556,8 +556,34 @@ export const releaseWriterOrder = createServerFn({ method: "POST" })
             eq(writerExtensions.status, "pending"),
           ),
         );
-    }),
-  );
+      return { writerId: assignment.writerId, code: orderCode(order.id) };
+    });
+    if (!notification) return;
+    try {
+      const { rows: [writer] } = await getDb().execute<{ name: string; email: string }>(sql`
+        select w.name, a.email from public.writer_profiles w
+        join auth.users a on a.id::text = w.user_id
+        where w.user_id = ${notification.writerId}
+          and a.deleted_at is null and a.email_confirmed_at is not null
+          and a.raw_app_meta_data->'roles' ? 'writer'
+          and not (a.raw_app_meta_data->'roles' ? 'admin')
+      `);
+      if (!writer?.email) return;
+      const { config } = await getWriterGmailConnection();
+      if (!config) { console.warn("Writer release email: sender unavailable"); return; }
+      const status = await sendGmail(config, writerAccountMessage({
+        id: "writer-release:" + data.assignmentId,
+        to: writer.email,
+        name: writer.name,
+        subject: "Assignment update | Released from order " + notification.code,
+        description: "Our Support Team has released you from order " + notification.code + ". You are no longer required to work on this order. It may be allocated to another writer.",
+        action: { label: "Sign in & contact Support", href: new URL("/account", writerMailOrigin()).href },
+        nextSteps: "Still interested in this assignment? Please contact our Support Team through Live Chat to confirm whether the order is still available for reassignment. Thank you for your understanding and professionalism. We look forward to working with you on future assignments.",
+        securityEmail: false,
+      }));
+      if (status !== "queued") console.warn("Writer release email delivery:", status);
+    } catch { console.warn("Writer release email delivery failed"); }
+  });
 
 export const startWriterFileUpload = createServerFn({ method: "POST" })
   .middleware([requireWriter])
