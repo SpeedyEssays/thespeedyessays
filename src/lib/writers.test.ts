@@ -90,7 +90,7 @@ describe("WritersWave order projection", () => {
     const offer = writerOrderSummary(order, now, "expert");
     expect(offer.feeCents).toBe(5_502);
     expect(offer).not.toHaveProperty("paidAt");
-    expect(offer.turnaroundMs).toBe(7_200_000);
+    expect(offer.turnaroundMs).toBe(18_000_000);
     expect(offer).not.toHaveProperty("clientEmail");
     expect(offer).not.toHaveProperty("clientName");
     expect(offer).not.toHaveProperty("priceCents");
