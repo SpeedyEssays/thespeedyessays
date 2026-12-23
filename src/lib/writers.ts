@@ -159,7 +159,7 @@ export function writerOrderFilesVisible(status: string) {
 }
 
 export function writerTurnaroundMs(customerDueAt: Date, now: Date) {
-  return Math.max(0, Math.floor((customerDueAt.getTime() - now.getTime()) / 5));
+  return Math.max(0, Math.floor((customerDueAt.getTime() - now.getTime()) / 2));
 }
 
 export function assignedWriterDeadline(customerDueAt: Date, assignedAt: Date) {

@@ -60,10 +60,10 @@ describe("WritersWave order projection", () => {
     ]);
   });
 
-  it("gives the writer one fifth of the time remaining at assignment", () => {
-    expect(writerTurnaroundMs(customerDueAt, now)).toBe(7_200_000);
+  it("gives the writer half of the time remaining at assignment", () => {
+    expect(writerTurnaroundMs(customerDueAt, now)).toBe(18_000_000);
     expect(assignedWriterDeadline(customerDueAt, now).toISOString()).toBe(
-      "2026-12-02T11:00:00.000Z",
+      "2026-12-02T14:00:00.000Z",
     );
     expect(assignedWriterDeadline(customerDueAt, customerDueAt)).toEqual(
       customerDueAt,
